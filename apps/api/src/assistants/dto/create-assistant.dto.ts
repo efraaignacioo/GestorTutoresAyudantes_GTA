@@ -1,6 +1,7 @@
 import { Transform } from "class-transformer";
 import {
   IsEmail,
+  IsByteLength,
   IsNotEmpty,
   IsString,
   MaxLength,
@@ -37,5 +38,7 @@ export class CreateAssistantDto {
   @IsString()
   @IsNotEmpty()
   @MinLength(6)
+  @MaxLength(72)
+  @IsByteLength(1, 72)
   password!: string;
 }

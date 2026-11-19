@@ -1,6 +1,8 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
@@ -25,11 +27,11 @@ enum LogStatus {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
+  id           String @id @default(uuid()) @db.Uuid
+  email        String @unique
   name         String
   passwordHash String
-  role         Role     @default(ASSISTANT)
+  role         Role   @default(ASSISTANT)
 
   coursesTeaching Course[]          @relation("ProfessorCourses")
   assignments     CourseAssistant[] @relation("AssistantAssignments")
@@ -38,21 +40,23 @@ model User {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  tokens RefreshToken[]
+
   @@map("users")
 }
 
 model Course {
-  id          String   @id @default(uuid()) @db.Uuid
+  id          String @id @default(uuid()) @db.Uuid
   code        String
   name        String
   term        String
-  professorId String   @db.Uuid
-  professor   User     @relation("ProfessorCourses", fields: [professorId], references: [id], onDelete: Restrict)
+  professorId String @db.Uuid
+  professor   User   @relation("ProfessorCourses", fields: [professorId], references: [id], onDelete: Restrict)
 
   assistants CourseAssistant[]
 
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([code, term])
   @@map("courses")
@@ -69,8 +73,8 @@ model CourseAssistant {
   assistant User      @relation("AssistantAssignments", fields: [assistantId], references: [id], onDelete: Cascade)
   timeLogs  TimeLog[]
 
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([courseId, assistantId])
   @@index([courseId])
@@ -83,18 +87,35 @@ model TimeLog {
   courseAssistantId String          @db.Uuid
   courseAssistant   CourseAssistant @relation(fields: [courseAssistantId], references: [id], onDelete: Cascade)
 
-  date            DateTime  @db.Date
-  hours           Decimal   @db.Decimal(4, 2)
-  description     String
-  status          LogStatus @default(PENDING)
+  date        DateTime  @db.Date
+  hours       Decimal   @db.Decimal(4, 2)
+  description String
+  status      LogStatus @default(PENDING)
 
-  reviewedById    String?   @db.Uuid
-  reviewedBy      User?     @relation("ReviewedLogs", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedById    String? @db.Uuid
+  reviewedBy      User?   @relation("ReviewedLogs", fields: [reviewedById], references: [id], onDelete: SetNull)
   rejectionReason String?
 
-  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([courseAssistantId, date])
   @@map("time_logs")
+}
+
+model RefreshToken {
+  id                String   @id @db.Uuid
+  familyId          String   @db.Uuid
+  userId            String   @db.Uuid
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash         String   @db.VarChar(64)
+  expiresAt         DateTime @db.Timestamptz(3)
+  revoked           Boolean  @default(false)
+  replacedByTokenId String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([familyId, revoked])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
 }

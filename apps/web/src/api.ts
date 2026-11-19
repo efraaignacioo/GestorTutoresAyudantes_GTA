@@ -1,6 +1,6 @@
 import axios from "axios";
-import { getSession } from "./auth/session-store.ts";
-import { closeSession } from "./auth/session-lifecycle.ts";
+import { expireAccess, getSession } from "./auth/session-store.ts";
+import type { Session } from "./auth/session-store.ts";
 
 const rawUrl = import.meta.env.VITE_API_URL?.trim();
 if (!rawUrl) {
@@ -36,14 +36,14 @@ export const authApi = axios.create(options);
 // Operaciones que requieren una sesión local.
 export const api = axios.create(options);
 
-const requestSessions = new WeakMap<object, number>();
+const requestSessions = new WeakMap<object, Session>();
 
 api.interceptors.request.use((config) => {
   const session = getSession();
-  if (!session)
+  if (!session || session.expiresAt <= Date.now())
     throw new Error("Inicia sesión antes de consultar asignaturas.");
   config.headers.set("Authorization", `Bearer ${session.accessToken}`);
-  requestSessions.set(config, session.id);
+  requestSessions.set(config, session);
   return config;
 });
 
@@ -55,12 +55,9 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       error.config
     ) {
-      const sessionId = requestSessions.get(error.config);
-      if (sessionId !== undefined) {
-        closeSession(
-          sessionId,
-          "Tu sesión dejó de ser válida. Inicia sesión nuevamente.",
-        );
+      const sent = requestSessions.get(error.config);
+      if (sent) {
+        expireAccess(sent.id, sent.accessToken);
       }
     }
     return Promise.reject(error);

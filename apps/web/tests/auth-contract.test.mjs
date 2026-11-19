@@ -15,6 +15,7 @@ const user = {
   sub: "3e8dbe3d-f82c-44ca-bf5c-e8c918a101c1",
   email: "a@example.test",
   name: null,
+  role: "PROFESSOR",
 };
 
 test("extrae solo el contrato público de identidad", () => {
@@ -36,7 +37,7 @@ test("valida el contrato de token sin aceptar vigencias inválidas", () => {
     { ...token, access_token: "" },
     { ...token, token_type: "Basic" },
     { ...token, expires_in: "900" },
-    { ...token, expires_in: 0 },
+    { ...token, expires_in: 29 },
   ]) {
     assert.throws(() => parseToken(bad));
   }

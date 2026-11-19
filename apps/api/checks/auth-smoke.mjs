@@ -1,8 +1,9 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
+import { Client } from "pg";
 
-const base = new URL(process.env.TASKBOARD_API_URL ?? "http://localhost:3000");
+const base = new URL(process.env.GESTOR_API_URL ?? "http://localhost:3000");
 assert.ok(
   ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname),
   "Usa solo la API local.",
@@ -14,6 +15,8 @@ const suffix = randomUUID();
 const password = `Prueba-${randomUUID()}!`;
 const aliceEmail = `alice.${suffix}@example.test`;
 const bobEmail = `bob.${suffix}@example.test`;
+const assistantEmail = `assistant.${suffix}@example.test`;
+const assistantPassword = `Asistente-${randomUUID()}!`;
 const cleanup = [];
 let checks = 0;
 
@@ -69,6 +72,8 @@ try {
 
   assert.equal(alice.token_type, "Bearer");
   assert.equal(typeof alice.expires_in, "number");
+  assert.equal(typeof alice.refresh_token, "string");
+  assert.equal(typeof alice.refresh_expires_in, "number");
 
   await request("POST", "/auth/signup", 409, {
     email: ` ${aliceEmail.toUpperCase()} `,
@@ -119,6 +124,7 @@ try {
 
   assert.notEqual(me.sub, bobMe.sub);
   assert.equal(me.email, aliceEmail);
+  assert.equal(me.role, "PROFESSOR");
 
   const course = await request(
     "POST",
@@ -134,6 +140,147 @@ try {
   cleanup.push({ id: course.id, token: alice.access_token });
 
   assert.equal(course.professorId, me.sub);
+
+  await request("GET", "/assistants", 401);
+  const assistant = await request(
+    "POST",
+    "/assistants",
+    201,
+    {
+      email: assistantEmail,
+      name: "Ayudante de prueba",
+      password: assistantPassword,
+    },
+    alice.access_token,
+  );
+  const assignment = await request(
+    "POST",
+    `/assistants/${assistant.id}/assignments`,
+    201,
+    { courseId: course.id, maxHours: 20 },
+    alice.access_token,
+  );
+
+  const aliceAssistants = await request(
+    "GET",
+    "/assistants?skip=0&take=20",
+    200,
+    undefined,
+    alice.access_token,
+  );
+  const bobAssistants = await request(
+    "GET",
+    "/assistants?skip=0&take=20",
+    200,
+    undefined,
+    bob.access_token,
+  );
+  assert.ok(aliceAssistants.some((item) => item.id === assistant.id));
+  assert.equal(
+    bobAssistants.some((item) => item.id === assistant.id),
+    false,
+  );
+  await request(
+    "GET",
+    `/assistants/${assistant.id}`,
+    404,
+    undefined,
+    bob.access_token,
+  );
+
+  const assistantLogin = await request("POST", "/auth/login", 200, {
+    email: assistantEmail,
+    password: assistantPassword,
+  });
+  const assistantMe = await request(
+    "GET",
+    "/auth/me",
+    200,
+    undefined,
+    assistantLogin.access_token,
+  );
+  assert.equal(assistantMe.role, "ASSISTANT");
+  await request("GET", "/courses", 403, undefined, assistantLogin.access_token);
+  const assistantAssignments = await request(
+    "GET",
+    `/assistants/${assistant.id}/assignments`,
+    200,
+    undefined,
+    assistantLogin.access_token,
+  );
+  assert.equal(assistantAssignments.length, 1);
+  const timeLog = await request(
+    "POST",
+    `/assistants/${assistant.id}/assignments/${assignment.id}/time-logs`,
+    201,
+    {
+      date: "2026-10-07",
+      hours: 2.5,
+      description: "Prueba de registro de horas",
+    },
+    assistantLogin.access_token,
+  );
+  await request(
+    "POST",
+    `/assistants/${assistant.id}/assignments/${assignment.id}/time-logs`,
+    403,
+    {
+      date: "2026-10-07",
+      hours: 1,
+      description: "El profesor no registra horas por el ayudante",
+    },
+    alice.access_token,
+  );
+  const professorAssignments = await request(
+    "GET",
+    `/assistants/${assistant.id}/assignments`,
+    200,
+    undefined,
+    alice.access_token,
+  );
+  assert.equal(professorAssignments[0].timeLogs[0].id, timeLog.id);
+  const reviewedLog = await request(
+    "PATCH",
+    `/assistants/${assistant.id}/assignments/${assignment.id}/time-logs/${timeLog.id}/review`,
+    200,
+    { status: "APPROVED" },
+    alice.access_token,
+  );
+  assert.equal(reviewedLog.status, "APPROVED");
+  await request(
+    "PATCH",
+    `/assistants/${assistant.id}/assignments/${assignment.id}/time-logs/${timeLog.id}/review`,
+    403,
+    { status: "APPROVED" },
+    assistantLogin.access_token,
+  );
+  await request(
+    "DELETE",
+    `/assistants/${assistant.id}`,
+    200,
+    undefined,
+    alice.access_token,
+  );
+  const inactiveAssignments = await request(
+    "GET",
+    `/assistants/${assistant.id}/assignments`,
+    200,
+    undefined,
+    alice.access_token,
+  );
+  assert.equal(inactiveAssignments[0].status, "INACTIVE");
+  assert.equal(inactiveAssignments[0].timeLogs[0].id, timeLog.id);
+  await request(
+    "POST",
+    `/assistants/${assistant.id}/assignments/${assignment.id}/time-logs`,
+    404,
+    {
+      date: "2026-10-07",
+      hours: 1,
+      description: "Asignación inactiva",
+    },
+    assistantLogin.access_token,
+  );
 
   const own = await request(
     "GET",
@@ -232,8 +379,11 @@ try {
   const now = Math.floor(Date.now() / 1000);
   const claims = {
     sub: me.sub,
-    iss: "taskboard-api",
-    aud: "taskboard-web",
+    kind: "access",
+    jti: randomUUID(),
+    role: "PROFESSOR",
+    iss: "gestor-tutores-api",
+    aud: "gestor-tutores-web",
     iat: now,
     exp: now + 60,
   };
@@ -295,6 +445,28 @@ try {
   invalid[2] = `${invalid[2][0] === "a" ? "b" : "a"}${invalid[2].slice(1)}`;
   await request("GET", "/auth/me", 401, undefined, invalid.join("."));
 
+  const rotated = await request("POST", "/auth/refresh", 200, {
+    refresh_token: alice.refresh_token,
+  });
+  assert.equal(typeof rotated.refresh_token, "string");
+  await request("POST", "/auth/refresh", 401, {
+    refresh_token: alice.refresh_token,
+  });
+  await request("POST", "/auth/refresh", 401, {
+    refresh_token: rotated.refresh_token,
+  });
+
+  await request("POST", "/auth/logout", 200, {
+    refresh_token: bob.refresh_token,
+  });
+  await request("POST", "/auth/logout", 200, {
+    refresh_token: bob.refresh_token,
+  });
+  await request("POST", "/auth/refresh", 401, {
+    refresh_token: bob.refresh_token,
+  });
+  await request("POST", "/auth/refresh", 400, { refresh_token: "inválido" });
+
   console.log(
     `Correcto: ${checks} comprobaciones HTTP. Sin tokens ni hashes en la salida.`,
   );
@@ -313,5 +485,20 @@ try {
         `No se pudo limpiar la asignatura de prueba ${item.id}; revísala con su cuenta.`,
       );
     }
+  }
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  let connected = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query("DELETE FROM users WHERE email = ANY($1::text[])", [
+      [aliceEmail, bobEmail, assistantEmail],
+    ]);
+  } catch {
+    console.error(
+      "No se pudieron limpiar las cuentas de prueba; revisa la base local.",
+    );
+  } finally {
+    if (connected) await client.end();
   }
 }

@@ -7,13 +7,7 @@ import { createCourseInput, PAGE_SIZE } from "./courses/course-contract.ts";
 import { getSession } from "./auth/session-store.ts";
 import type { Session } from "./auth/session-store.ts";
 
-export default function App({
-  session,
-  onLogout,
-}: {
-  session: Session;
-  onLogout: () => void;
-}) {
+export default function App({ session }: { session: Session }) {
   const client = useQueryClient();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -83,9 +77,7 @@ export default function App({
         <h1>Asignaturas y Ramos</h1>
         <p>Sesión de {session.user.name || session.user.email}</p>
         <p className="muted">{session.user.email}</p>
-        <button type="button" onClick={onLogout}>
-          Cerrar sesión
-        </button>
+        <p className="muted">Rol: {session.user.role}</p>
       </header>
 
       <section aria-labelledby="create-heading">

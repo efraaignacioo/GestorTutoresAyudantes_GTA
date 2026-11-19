@@ -23,18 +23,22 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { RolesGuard } from "../auth/roles.guard.js";
+import { Roles } from "../auth/roles.decorator.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth-user.js";
+import { Role } from "../generated/prisma/client.js";
 import { CoursesService } from "./courses.service.js";
 import { CreateCourseDto } from "./dto/create-course.dto.js";
 import { UpdateCourseDto } from "./dto/update-course.dto.js";
 import { ListCoursesQueryDto } from "./dto/list-courses-query.dto.js";
-// Importa tu DTO de paginación de courses (ej: ListCoursesQueryDto)
 
 @ApiTags("courses")
 @ApiBearerAuth("access-token")
 @ApiResponse({ status: 401, description: "Token ausente o inválido." })
-@UseGuards(JwtAuthGuard)
+@ApiResponse({ status: 403, description: "Rol sin permisos." })
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN, Role.PROFESSOR)
 @Controller("courses")
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
@@ -44,16 +48,16 @@ export class CoursesController {
   @ApiCreatedResponse({ description: "Asignatura creada" })
   @ApiBadRequestResponse({ description: "Cuerpo de solicitud inválido" })
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateCourseDto) {
-    return this.coursesService.create(user.sub, dto);
+    return this.coursesService.create(user, dto);
   }
 
   @Get()
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "Listar asignaturas del docente autenticado" })
+  @ApiOperation({ summary: "Listar asignaturas visibles según rol" })
   @ApiOkResponse({ description: "Listado paginado de asignaturas" })
   @ApiBadRequestResponse({ description: "Parámetros de paginación inválidos" })
   findAll(@CurrentUser() user: AuthUser, @Query() query: ListCoursesQueryDto) {
-    return this.coursesService.findAll(user.sub, query);
+    return this.coursesService.findAll(user, query);
   }
 
   @Get(":id")
@@ -67,7 +71,7 @@ export class CoursesController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
   ) {
-    return this.coursesService.findOne(user.sub, id);
+    return this.coursesService.findOne(user, id);
   }
 
   @Patch(":id")
@@ -76,7 +80,7 @@ export class CoursesController {
     @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
     @Body() dto: UpdateCourseDto,
   ) {
-    return this.coursesService.update(user.sub, id, dto);
+    return this.coursesService.update(user, id, dto);
   }
 
   @Delete(":id")
@@ -89,6 +93,6 @@ export class CoursesController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
   ) {
-    return this.coursesService.remove(user.sub, id);
+    return this.coursesService.remove(user, id);
   }
 }

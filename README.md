@@ -26,7 +26,18 @@ Copy-Item apps/api/.env.example apps/api/.env
 Copy-Item apps/web/.env.example apps/web/.env
 ```
 
-> **Nota:** `apps/api/.env.example` ya incluye un `JWT_SECRET` válido por defecto y configurado para entorno local. No necesitas modificar nada más.
+> `JWT_SECRET` del archivo de ejemplo es solo para desarrollo local. La renovación de sesión también necesita un `JWT_REFRESH_SECRET` aleatorio y distinto. Después de copiar `.env.example`, genera y guarda uno sin mostrarlo:
+
+```powershell
+$path = 'apps/api/.env'
+$secret = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+$content = Get-Content $path -Raw
+$content = $content -replace '(?m)^JWT_REFRESH_SECRET=.*$', "JWT_REFRESH_SECRET=$secret"
+Set-Content -Path $path -Value $content -NoNewline -Encoding utf8
+$secret = $null
+```
+
+Para comprobar rápidamente la renovación desde el navegador, cambia temporalmente `JWT_EXPIRES_IN=30` en `apps/api/.env`, reinicia la API, inicia sesión y espera 30 segundos antes de pulsar **Renovar sesión**. Mantén `JWT_REFRESH_EXPIRES_IN` en su valor normal. Al terminar la prueba, restaura `JWT_EXPIRES_IN=900` y reinicia la API.
 
 ---
 
@@ -84,6 +95,18 @@ Abre dos terminales desde la raíz del proyecto:
 
 ---
 
+## 🔐 Sesión y permisos
+
+Registro e inicio de sesión entregan un token de acceso y uno de renovación. El acceso vence a los 15 minutos; el refresh tiene una vigencia absoluta de 14 días, se rota al renovar y se revoca al cerrar sesión. El frontend conserva ambos solo en memoria de la pestaña; recargar requiere iniciar sesión otra vez.
+
+- **ADMIN:** acceso a cursos, ayudantes, asignaciones y revisión de horas.
+- **PROFESSOR:** administra sus cursos y ayudantes asociados; puede aprobar o rechazar sus registros de horas.
+- **ASSISTANT:** consulta sus asignaciones y registra horas solo en asignaciones activas propias.
+
+La revisión de horas se realiza con `PATCH /assistants/:id/assignments/:assignmentId/time-logs/:timeLogId/review`. Los cambios de roles se resuelven desde una operación administrativa confiable; no hay una ruta pública para elevar privilegios.
+
+---
+
 ## 🧪 Pruebas y verificación de calidad
 
 - **Script de pruebas E2E / API en PowerShell (Positivas y Negativas):**
@@ -93,19 +116,19 @@ Abre dos terminales desde la raíz del proyecto:
   .\run-tests.ps1
   ```
 
-- **Pruebas de contrato del frontend (14 pruebas):**
+- **Pruebas de contrato y sesión del frontend:**
 
   ```powershell
   pnpm --filter @gestor/web test
   ```
 
-- **Pruebas de configuración del backend (5 pruebas):**
+- **Pruebas de configuración del backend (8 pruebas):**
 
   ```powershell
   pnpm --filter @gestor/api exec node --test checks/auth-settings.check.mjs
   ```
 
-- **Smoke test de integración con dos usuarios (34 comprobaciones HTTP):**
+- **Smoke test de integración con roles y sesión (57 comprobaciones HTTP):**
   _(Con la API y Docker corriendo):_
 
   ```powershell

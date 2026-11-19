@@ -4,7 +4,7 @@ import { ExtractJwt, Strategy } from "passport-jwt";
 import { UsersService } from "../users/users.service.js";
 import { AUTH_SETTINGS } from "./auth-settings.js";
 import type { AuthSettings } from "./auth-settings.js";
-import { subjectFromClaims } from "./auth-user.js";
+import { accessSubject } from "./auth-user.js";
 import type { AuthUser } from "./auth-user.js";
 
 @Injectable()
@@ -24,10 +24,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: unknown): Promise<AuthUser> {
-    const id = subjectFromClaims(payload);
+    const id = accessSubject(payload);
     if (!id) throw new UnauthorizedException("Identidad inválida.");
     const user = await this.users.findPublicById(id);
     if (!user) throw new UnauthorizedException("Identidad inválida.");
-    return { sub: user.id, email: user.email, name: user.name };
+    return {
+      sub: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    };
   }
 }

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import type { AuthUser } from "../auth/auth-user.js";
 import type { CreateCourseDto } from "./dto/create-course.dto.js";
 import type { ListCoursesQueryDto } from "./dto/list-courses-query.dto.js";
 import type { UpdateCourseDto } from "./dto/update-course.dto.js";
@@ -9,31 +10,31 @@ import type { UpdateCourseDto } from "./dto/update-course.dto.js";
 export class CoursesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(professorId: string, dto: CreateCourseDto) {
+  create(user: AuthUser, dto: CreateCourseDto) {
     return this.prisma.course.create({
       data: {
         code: dto.code,
         name: dto.name,
         term: dto.term,
-        professorId,
+        professorId: user.sub,
       },
     });
   }
 
-  findAll(professorId: string, query: ListCoursesQueryDto) {
+  findAll(user: AuthUser, query: ListCoursesQueryDto) {
     return this.prisma.course.findMany({
-      where: { professorId },
+      where: user.role === "ADMIN" ? {} : { professorId: user.sub },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: query.skip,
       take: query.take,
     });
   }
 
-  async findOne(professorId: string, id: string) {
+  async findOne(user: AuthUser, id: string) {
     const course = await this.prisma.course.findFirst({
       where: {
         id,
-        professorId,
+        ...(user.role === "ADMIN" ? {} : { professorId: user.sub }),
       },
     });
     if (!course) {
@@ -42,12 +43,12 @@ export class CoursesService {
     return course;
   }
 
-  async update(professorId: string, id: string, dto: UpdateCourseDto) {
+  async update(user: AuthUser, id: string, dto: UpdateCourseDto) {
     try {
       return await this.prisma.course.update({
         where: {
           id,
-          professorId,
+          ...(user.role === "ADMIN" ? {} : { professorId: user.sub }),
         },
         data: dto,
       });
@@ -62,12 +63,12 @@ export class CoursesService {
     }
   }
 
-  async remove(professorId: string, id: string) {
+  async remove(user: AuthUser, id: string) {
     try {
       await this.prisma.course.delete({
         where: {
           id,
-          professorId,
+          ...(user.role === "ADMIN" ? {} : { professorId: user.sub }),
         },
       });
       return { ok: true, id };

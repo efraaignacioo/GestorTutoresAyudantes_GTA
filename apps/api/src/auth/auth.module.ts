@@ -10,6 +10,8 @@ import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { JwtStrategy } from "./jwt.strategy.js";
 import { JwtAuthGuard } from "./jwt-auth.guard.js";
+import { SessionTokensService } from "./session-tokens.service.js";
+import { RolesGuard } from "./roles.guard.js";
 
 @Module({
   imports: [
@@ -32,7 +34,13 @@ import { JwtAuthGuard } from "./jwt-auth.guard.js";
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard],
-  exports: [JwtAuthGuard, PassportModule],
+  providers: [
+    AuthService,
+    SessionTokensService,
+    JwtStrategy,
+    JwtAuthGuard,
+    RolesGuard,
+  ],
+  exports: [JwtAuthGuard, RolesGuard, PassportModule],
 })
 export class AuthModule {}
