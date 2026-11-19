@@ -29,7 +29,9 @@ import { CoursesService } from "./courses.service.js";
 import { CreateCourseDto } from "./dto/create-course.dto.js";
 import { UpdateCourseDto } from "./dto/update-course.dto.js";
 import { ListCoursesQueryDto } from "./dto/list-courses-query.dto.js";
-// Importa tu DTO de paginación de courses (ej: ListCoursesQueryDto)
+import { Role } from "../generated/prisma/client.js";
+import { Roles } from "../auth/roles.decorator.js";
+import { RolesGuard } from "../auth/roles.guard.js";
 
 @ApiTags("courses")
 @ApiBearerAuth("access-token")
@@ -54,6 +56,18 @@ export class CoursesController {
   @ApiBadRequestResponse({ description: "Parámetros de paginación inválidos" })
   findAll(@CurrentUser() user: AuthUser, @Query() query: ListCoursesQueryDto) {
     return this.coursesService.findAll(user.sub, query);
+  }
+
+  @Get("admin/all")
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "Listar asignaturas de todos los docentes (ADMIN)" })
+  @ApiOkResponse({ description: "Listado administrativo paginado." })
+  @ApiBadRequestResponse({ description: "Parámetros de paginación inválidos" })
+  @ApiResponse({ status: 403, description: "Se requiere el rol ADMIN." })
+  findAllAsAdmin(@Query() query: ListCoursesQueryDto) {
+    return this.coursesService.findAllAdmin(query);
   }
 
   @Get(":id")

@@ -61,3 +61,31 @@ export function validatePassword(password: string, signup: boolean): void {
     );
   }
 }
+
+export interface TokenPair extends TokenResponse {
+  refresh_token: string;
+  refresh_expires_in: number;
+}
+
+export function parseTokenPair(value: unknown): TokenPair {
+  const access = parseToken(value);
+  if (
+    !isRecord(value) ||
+    typeof value.refresh_token !== "string" ||
+    value.refresh_token.length > 2048 ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(
+      value.refresh_token,
+    ) ||
+    typeof value.refresh_expires_in !== "number" ||
+    !Number.isSafeInteger(value.refresh_expires_in) ||
+    value.refresh_expires_in < 1 ||
+    value.refresh_expires_in > 2592000
+  ) {
+    throw new Error("La API devolvió un par de tokens incompatible.");
+  }
+  return {
+    ...access,
+    refresh_token: value.refresh_token,
+    refresh_expires_in: value.refresh_expires_in,
+  };
+}

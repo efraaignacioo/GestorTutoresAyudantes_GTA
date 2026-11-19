@@ -29,6 +29,23 @@ export class CoursesService {
     });
   }
 
+  findAllAdmin(query: ListCoursesQueryDto) {
+    return this.prisma.course.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: query.skip,
+      take: query.take,
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        term: true,
+        professorId: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
   async findOne(professorId: string, id: string) {
     const course = await this.prisma.course.findFirst({
       where: {

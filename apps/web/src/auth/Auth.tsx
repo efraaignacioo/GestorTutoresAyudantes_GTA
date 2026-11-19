@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { authApi } from "../api.ts";
 import { apiErrorMessage } from "../api-error.ts";
-import { parseMe, parseToken, validatePassword } from "./auth-contract.ts";
+import { parseMe, parseTokenPair, validatePassword } from "./auth-contract.ts";
 import { openSession } from "./session-lifecycle.ts";
 
 export default function Auth({ notice }: { notice: string }) {
@@ -30,13 +30,16 @@ export default function Auth({ notice }: { notice: string }) {
         body,
       );
       accountCreated = signup;
-      const token = parseToken(response.data);
+      const token = parseTokenPair(response.data);
       const identity = await authApi.get<unknown>("/auth/me", {
         headers: { Authorization: `Bearer ${token.access_token}` },
       });
       const user = parseMe(identity.data);
       setPassword("");
-      openSession(token.access_token, user, token.expires_in);
+      openSession(token.access_token, user, token.expires_in, {
+        token: token.refresh_token,
+        expiresIn: token.refresh_expires_in,
+      });
     } catch (cause) {
       const message = apiErrorMessage(cause, signup);
       setError(
@@ -132,7 +135,8 @@ export default function Auth({ notice }: { notice: string }) {
           {signup ? "Ya tengo cuenta" : "Necesito crear una cuenta"}
         </button>
         <p className="muted">
-          La sesión termina al recargar o cerrar esta pestaña.
+          Al recargar o cerrar esta pestaña, tendrás que iniciar sesión de
+          nuevo.
         </p>
       </section>
     </main>
