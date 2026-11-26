@@ -1,0 +1,229 @@
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  line-height: 1.5;
+  color: #f4f6ff;
+  background: #101426;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: radial-gradient(ellipse at top, #222c4b, #101426 64%);
+}
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2,
+h3 {
+  line-height: 1.25;
+}
+a {
+  color: #bfcbff;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.auth-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.auth-panel {
+  width: min(100%, 28rem);
+}
+.board {
+  width: min(100%, 76rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border: 1px solid #46516f;
+  border-radius: 1rem;
+  background: #171f34;
+  overflow-wrap: anywhere;
+}
+
+.board > *,
+.panel > * + *,
+.auth-panel form > * + * {
+  margin-top: 0.75rem;
+}
+.board > :first-child {
+  margin-top: 0;
+}
+
+.toolbar,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.toolbar {
+  justify-content: space-between;
+}
+.account {
+  min-width: 0;
+}
+.board-grid,
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.stack {
+  display: grid;
+  gap: 0.75rem;
+}
+.description {
+  white-space: pre-wrap;
+}
+
+.course-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.course-item {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  border: 1px solid #46516f;
+  background: #11192d;
+  border-radius: 0.65rem;
+}
+.pagination {
+  margin-top: 1rem;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+label {
+  display: block;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  color: inherit;
+  background: #10182d;
+  border: 1px solid #68779d;
+  border-radius: 0.5rem;
+}
+textarea {
+  resize: vertical;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  color: inherit;
+  background: #293651;
+  border: 1px solid #68779d;
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.primary,
+button[aria-pressed="true"],
+.auth-panel button[type="submit"] {
+  background: #b9c8ff;
+  color: #101426;
+}
+button.danger {
+  color: #ffc3c6;
+}
+:focus-visible {
+  outline: 3px solid #ffc978;
+  outline-offset: 3px;
+}
+
+.muted {
+  color: #bdc9e4;
+}
+.error {
+  color: #ffb9bb;
+}
+.notice {
+  color: #c8dbff;
+}
+.role {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  color: #12203b;
+  background: #c8dbff;
+}
+
+.status-badge {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  font-weight: 700;
+}
+.status-pending {
+  color: #2c1e04;
+  background: #fde68a;
+}
+.status-approved {
+  color: #082917;
+  background: #bbf7d0;
+}
+.status-rejected {
+  color: #3b0a0d;
+  background: #fecaca;
+}
+
+@media (min-width: 32rem) {
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 52rem) {
+  .board-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
