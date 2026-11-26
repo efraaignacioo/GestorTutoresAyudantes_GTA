@@ -1,23 +1,44 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { CreateCourseDto } from "./dto/create-course.dto.js";
 import type { ListCoursesQueryDto } from "./dto/list-courses-query.dto.js";
 import type { UpdateCourseDto } from "./dto/update-course.dto.js";
 
+// Course tiene @@unique([code, term]): una combinación repetida es un 409.
+function isDuplicateCourse(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}
+
+const duplicateMessage = "Ya existe una asignatura con ese código y periodo.";
+
 @Injectable()
 export class CoursesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(professorId: string, dto: CreateCourseDto) {
-    return this.prisma.course.create({
-      data: {
-        code: dto.code,
-        name: dto.name,
-        term: dto.term,
-        professorId,
-      },
-    });
+  async create(professorId: string, dto: CreateCourseDto) {
+    try {
+      return await this.prisma.course.create({
+        data: {
+          code: dto.code,
+          name: dto.name,
+          term: dto.term,
+          professorId,
+        },
+      });
+    } catch (error) {
+      if (isDuplicateCourse(error)) {
+        throw new ConflictException(duplicateMessage);
+      }
+      throw error;
+    }
   }
 
   findAll(professorId: string, query: ListCoursesQueryDto) {
@@ -74,6 +95,9 @@ export class CoursesService {
         error.code === "P2025"
       ) {
         throw new NotFoundException("Asignatura no encontrada.");
+      }
+      if (isDuplicateCourse(error)) {
+        throw new ConflictException(duplicateMessage);
       }
       throw error;
     }

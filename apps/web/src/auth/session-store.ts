@@ -43,6 +43,8 @@ function publish(session: Session | null, message: string) {
   for (const listener of listeners) listener();
 }
 
+// Cada apertura recibe un identificador local nuevo. Los tokens viven solo en
+// la memoria de la pestaña: recargar o cerrar obliga a iniciar sesión otra vez.
 export function beginSession(
   token: string,
   user: AuthUser,
@@ -62,25 +64,8 @@ export function beginSession(
   return session;
 }
 
-export function expireAccess(
-  expectedId: number,
-  expectedToken: string,
-): boolean {
-  const current = snapshot.session;
-  if (
-    !current ||
-    current.id !== expectedId ||
-    current.accessToken !== expectedToken ||
-    current.expiresAt === 0
-  )
-    return false;
-  publish(
-    Object.freeze({ ...current, expiresAt: 0 }),
-    "El acceso venció. Renueva la sesión.",
-  );
-  return true;
-}
-
+// Cambia el par dentro de la misma sesión y conserva el límite absoluto de la
+// familia de refresh.
 export function renewSession(
   expectedId: number,
   expectedRefresh: string,

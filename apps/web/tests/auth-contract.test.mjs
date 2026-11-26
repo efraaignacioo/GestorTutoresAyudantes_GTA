@@ -15,12 +15,19 @@ const user = {
   sub: "3e8dbe3d-f82c-44ca-bf5c-e8c918a101c1",
   email: "a@example.test",
   name: null,
+  role: "PROFESSOR",
 };
 
 test("extrae solo el contrato público de identidad", () => {
   assert.deepEqual(parseMe({ ...user, passwordHash: "no-debe-salir" }), user);
   assert.throws(() => parseMe({ ...user, sub: "invalido" }));
   assert.throws(() => parseMe({ sub: user.sub, email: user.email }));
+  for (const role of ["ADMIN", "PROFESSOR", "ASSISTANT"]) {
+    assert.equal(parseMe({ ...user, role }).role, role);
+  }
+  for (const role of [undefined, null, "admin", "USER", "OWNER"]) {
+    assert.throws(() => parseMe({ ...user, role }));
+  }
 });
 
 test("valida el contrato de token sin aceptar vigencias inválidas", () => {

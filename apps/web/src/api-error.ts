@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { CanceledError } from "axios";
 
 function serverMessage(data: unknown): string | undefined {
   if (typeof data !== "object" || data === null || !("message" in data))
@@ -15,6 +15,9 @@ function serverMessage(data: unknown): string | undefined {
 }
 
 export function apiErrorMessage(error: unknown, writing = false): string {
+  if (error instanceof CanceledError) {
+    return "La operación se canceló porque la sesión cambió.";
+  }
   if (axios.isAxiosError<unknown>(error)) {
     if (error.response) {
       const status = error.response.status;
@@ -24,10 +27,15 @@ export function apiErrorMessage(error: unknown, writing = false): string {
         );
       if (status === 401)
         return serverMessage(error.response.data) ?? "Acceso no autorizado.";
+      if (status === 403)
+        return "Tu cuenta no tiene permiso para esta operación.";
       if (status === 404)
         return "Recurso no encontrado o no disponible para tu cuenta.";
       if (status === 409)
-        return "El correo ya está registrado. Intenta iniciar sesión.";
+        return (
+          serverMessage(error.response.data) ??
+          "El correo ya está registrado. Intenta iniciar sesión."
+        );
       if (status === 429)
         return "Demasiados intentos. Espera un minuto antes de volver a intentar.";
       if (status >= 500) {

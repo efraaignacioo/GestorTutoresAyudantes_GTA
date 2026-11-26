@@ -1,138 +1,211 @@
 :root {
-  font-family: system-ui, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
   line-height: 1.5;
-  color: #172b42;
-  background: #f2f5f8;
+  color: #f4f6ff;
+  background: #101426;
+  color-scheme: dark;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
-
 body {
   margin: 0;
+  background: radial-gradient(ellipse at top, #222c4b, #101426 64%);
 }
-
-main {
-  max-width: 56rem;
-  margin: 2rem auto;
-  padding: 0 1rem 2rem;
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
-
 h1,
-h2 {
-  line-height: 1.2;
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2,
+h3 {
+  line-height: 1.25;
+}
+a {
+  color: #bfcbff;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
 }
 
-h1 {
-  margin: 0.3rem 0;
+.auth-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.auth-panel {
+  width: min(100%, 28rem);
+}
+.board {
+  width: min(100%, 76rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border: 1px solid #46516f;
+  border-radius: 1rem;
+  background: #171f34;
+  overflow-wrap: anywhere;
+}
+
+.board > *,
+.panel > * + *,
+.auth-panel form > * + * {
+  margin-top: 0.75rem;
+}
+.board > :first-child {
+  margin-top: 0;
 }
 
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 0.8rem;
+  color: #bdc9e4;
 }
 
-section {
-  background: white;
-  padding: 1.3rem;
-  border-radius: 0.6rem;
-  margin: 1.3rem 0;
-}
-
-label {
-  display: block;
-  font-weight: 700;
-  margin-bottom: 0.4rem;
-}
-
-input {
-  width: 100%;
-  padding: 0.7rem;
-  border: 1px solid #657b91;
-  border-radius: 0.3rem;
-  font: inherit;
-  margin-bottom: 0.4rem;
-}
-
-button {
-  background: #174d78;
-  color: white;
-  border: 0;
-  border-radius: 0.3rem;
-  padding: 0.65rem 1rem;
-  font: inherit;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-input:focus-visible,
-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid #b36b00;
-  outline-offset: 3px;
-}
-
-.notice {
-  border-left: 4px solid #b36b00;
-  padding-left: 0.8rem;
-}
-
-.muted {
-  color: #455d74;
-  font-size: 0.92rem;
-}
-
-.error {
-  color: #8b1e27;
-  background: #fff0f0;
-  padding: 0.8rem;
-  border-left: 4px solid #8b1e27;
-}
-
-.success {
-  color: #17543a;
-  background: #edf9f2;
-  padding: 0.8rem;
-}
-
-.section-heading,
-.pagination {
+.toolbar,
+.actions {
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  justify-content: space-between;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.toolbar {
+  justify-content: space-between;
+}
+.account {
+  min-width: 0;
+}
+.board-grid,
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
 }
 
-.task-list {
+.course-list {
+  display: grid;
+  gap: 0.75rem;
   padding: 0;
   list-style: none;
 }
-
-.task-list li {
-  border-bottom: 1px solid #ccd7e2;
-  padding: 1rem 0;
-  overflow-wrap: anywhere;
+.course-item {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  border: 1px solid #46516f;
+  background: #11192d;
+  border-radius: 0.65rem;
 }
-
-.task-list p {
-  margin: 0.35rem 0;
-}
-
 .pagination {
   margin-top: 1rem;
 }
 
-form input + label {
-  margin-top: 0.75rem;
+fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+label {
+  display: block;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  color: inherit;
+  background: #10182d;
+  border: 1px solid #68779d;
+  border-radius: 0.5rem;
+}
+textarea {
+  resize: vertical;
 }
 
-section > button {
-  margin-top: 1rem;
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  color: inherit;
+  background: #293651;
+  border: 1px solid #68779d;
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.primary,
+button[aria-pressed="true"],
+.auth-panel button[type="submit"] {
+  background: #b9c8ff;
+  color: #101426;
+}
+button.danger {
+  color: #ffc3c6;
+}
+:focus-visible {
+  outline: 3px solid #ffc978;
+  outline-offset: 3px;
+}
+
+.muted {
+  color: #bdc9e4;
+}
+.error {
+  color: #ffb9bb;
+}
+.notice {
+  color: #c8dbff;
+}
+.success {
+  color: #b8f0cf;
+}
+.role {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  color: #12203b;
+  background: #c8dbff;
+}
+
+@media (min-width: 32rem) {
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 52rem) {
+  .board-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
 }

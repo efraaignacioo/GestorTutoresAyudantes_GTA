@@ -87,3 +87,45 @@ export function createCourseInput(data: {
 
   return { code, name, term };
 }
+
+export interface CourseFormFields {
+  code: string;
+  name: string;
+  term: string;
+}
+
+export type CourseWrite = CreateCourseInput;
+
+const dateLabel = new Intl.DateTimeFormat("es-CL", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+export function formatCourseDate(value: string): string {
+  return dateLabel.format(new Date(value));
+}
+
+export function courseFormFields(course?: Course): CourseFormFields {
+  if (course) {
+    return { code: course.code, name: course.name, term: course.term };
+  }
+  return { code: "", name: "", term: "" };
+}
+
+export function buildCourseWrite(fields: CourseFormFields): CourseWrite {
+  return createCourseInput(fields);
+}
+
+// PATCH parcial: solo viajan los campos cuyo valor normalizado cambió. Omitir
+// un campo conserva su valor en el servidor.
+export function buildCoursePatch(
+  fields: CourseFormFields,
+  course: Course,
+): Partial<CourseWrite> {
+  const normalized = createCourseInput(fields);
+  const patch: Partial<CourseWrite> = {};
+  if (normalized.code !== course.code) patch.code = normalized.code;
+  if (normalized.name !== course.name) patch.name = normalized.name;
+  if (normalized.term !== course.term) patch.term = normalized.term;
+  return patch;
+}

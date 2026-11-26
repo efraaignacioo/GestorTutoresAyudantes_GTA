@@ -1,7 +1,18 @@
+export type Role = "ADMIN" | "PROFESSOR" | "ASSISTANT";
+
+export const ROLES: readonly Role[] = ["ADMIN", "PROFESSOR", "ASSISTANT"];
+
+export const roleLabels: Record<Role, string> = {
+  ADMIN: "Administración",
+  PROFESSOR: "Docente",
+  ASSISTANT: "Ayudante",
+};
+
 export interface AuthUser {
   sub: string;
   email: string;
   name: string | null;
+  role: Role;
 }
 
 export interface TokenResponse {
@@ -12,6 +23,10 @@ export interface TokenResponse {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRole(value: unknown): value is Role {
+  return typeof value === "string" && (ROLES as string[]).includes(value);
 }
 
 export function parseToken(value: unknown): TokenResponse {
@@ -34,6 +49,8 @@ export function parseToken(value: unknown): TokenResponse {
   };
 }
 
+// Exige el rol exacto que devuelve NestJS: un rol ausente o desconocido es un
+// problema de integración y no se interpreta como un rol por defecto.
 export function parseMe(value: unknown): AuthUser {
   const uuidV4 =
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,11 +60,17 @@ export function parseMe(value: unknown): AuthUser {
     !uuidV4.test(value.sub) ||
     typeof value.email !== "string" ||
     value.email.length === 0 ||
-    !(value.name === null || typeof value.name === "string")
+    !(value.name === null || typeof value.name === "string") ||
+    !isRole(value.role)
   ) {
     throw new Error("La API devolvió una identidad incompatible.");
   }
-  return { sub: value.sub, email: value.email, name: value.name };
+  return {
+    sub: value.sub,
+    email: value.email,
+    name: value.name,
+    role: value.role,
+  };
 }
 
 export function validatePassword(password: string, signup: boolean): void {

@@ -1,17 +1,10 @@
-import axios from "axios";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import App from "../App.tsx";
-import { authApi } from "../api.ts";
+import { renewAccess, signOut } from "../api.ts";
+import { apiErrorMessage } from "../api-error.ts";
 import Auth from "./Auth.tsx";
-import { parseTokenPair } from "./auth-contract.ts";
 import { closeSession } from "./session-lifecycle.ts";
-import {
-  expireAccess,
-  getSession,
-  getSnapshot,
-  renewSession,
-  subscribe,
-} from "./session-store.ts";
+import { getSnapshot, subscribe } from "./session-store.ts";
 import type { Session } from "./session-store.ts";
 
 function SessionView({
@@ -21,119 +14,86 @@ function SessionView({
   session: Session;
   message: string;
 }) {
-  const active = useRef(false);
-  const [pending, setPending] = useState(false);
+  const [action, setAction] = useState<"refresh" | "logout" | null>(null);
   const [error, setError] = useState("");
-  const { id, accessToken, expiresAt, refreshToken, refreshExpiresAt } =
-    session;
+  const busy = useRef(false);
+  const { id, refreshExpiresAt } = session;
 
-  // Al vencer el access se ocultan las asignaturas, pero se conservan los
-  // controles mientras el refresh siga vigente.
+  // El access vencido se renueva al recibir un 401. Aquí solo se vigila el
+  // límite absoluto de la familia de refresh.
   useEffect(() => {
-    if (expiresAt === 0) return;
-    const timer = window.setTimeout(
-      () => expireAccess(id, accessToken),
-      Math.max(0, expiresAt - Date.now()),
-    );
+    if (refreshExpiresAt === null || action === "logout") return;
+    let timer: number;
+    function checkExpiry(deadline: number) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        closeSession(id, "La sesión venció. Inicia sesión nuevamente.");
+        return;
+      }
+      // Un setTimeout del navegador admite como máximo 2^31 - 1 ms.
+      timer = window.setTimeout(
+        () => checkExpiry(deadline),
+        Math.min(remaining, 2_147_483_647),
+      );
+    }
+    checkExpiry(refreshExpiresAt);
     return () => window.clearTimeout(timer);
-  }, [id, accessToken, expiresAt]);
+  }, [id, refreshExpiresAt, action]);
 
-  useEffect(() => {
-    if (refreshExpiresAt === null) return;
-    const timer = window.setTimeout(
-      () => closeSession(id, "La sesión venció. Inicia sesión nuevamente."),
-      Math.max(0, refreshExpiresAt - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [id, refreshExpiresAt]);
-
-  async function changeSession(action: "refresh" | "logout") {
-    if (active.current || !refreshToken || getSession()?.id !== id) return;
-    active.current = true;
-    setPending(true);
+  async function changeSession(next: "refresh" | "logout") {
+    if (busy.current) return;
+    busy.current = true;
+    setAction(next);
     setError("");
     try {
-      const response = await authApi.post<unknown>(`/auth/${action}`, {
-        refresh_token: refreshToken,
-      });
-      if (action === "logout") {
-        const data = response.data;
-        if (
-          typeof data !== "object" ||
-          data === null ||
-          !("ok" in data) ||
-          data.ok !== true
-        ) {
-          setError(
-            "La API no confirmó el cierre. Intenta cerrarla nuevamente.",
-          );
-          return;
-        }
-        closeSession(id, "Sesión cerrada en el servidor.");
-      } else {
-        renewSession(id, refreshToken, parseTokenPair(response.data));
-      }
+      if (next === "refresh") await renewAccess(id);
+      else await signOut(id);
     } catch (cause) {
-      if (getSession()?.id !== id) return;
-      const status = axios.isAxiosError(cause)
-        ? cause.response?.status
-        : undefined;
-      if (status === 429) {
-        setError(
-          "Límite de solicitudes. Espera un minuto antes de volver a intentar.",
-        );
-      } else if (status === 401) {
-        closeSession(
-          id,
-          "La credencial de renovación dejó de ser válida. Inicia sesión.",
-        );
-      } else if (action === "refresh") {
-        closeSession(
-          id,
-          "No se pudo confirmar la renovación. Inicia sesión nuevamente.",
-        );
-      } else {
-        setError(
-          "No se pudo confirmar el cierre en el servidor. Vuelve a intentarlo.",
-        );
-      }
+      setError(apiErrorMessage(cause));
     } finally {
-      active.current = false;
-      setPending(false);
+      busy.current = false;
+      setAction(null);
     }
   }
 
   return (
-    <>
-      <section aria-label="Controles de sesión">
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void changeSession("refresh")}
-        >
-          Renovar sesión
-        </button>{" "}
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void changeSession("logout")}
-        >
-          Cerrar sesión
-        </button>
-        {pending && <p role="status">Procesando sesión...</p>}
-        {message && (
-          <p role="status" className="notice">
-            {message}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-      </section>
-      {expiresAt > Date.now() && <App session={session} />}
-    </>
+    <main className="board">
+      <header className="panel toolbar">
+        <div>
+          <p className="eyebrow">Gestor de Tutores y Ayudantes</p>
+          <h1>Asignaturas y Ramos</h1>
+        </div>
+        <div className="actions">
+          <button
+            type="button"
+            disabled={action !== null}
+            onClick={() => void changeSession("refresh")}
+          >
+            Renovar sesión
+          </button>
+          <button
+            type="button"
+            disabled={action !== null}
+            onClick={() => void changeSession("logout")}
+          >
+            Cerrar sesión
+          </button>
+        </div>
+      </header>
+      {message && action !== "logout" && (
+        <p role="status" className="notice">
+          {message}
+        </p>
+      )}
+      {action === "refresh" && <p role="status">Renovando sesión…</p>}
+      {action === "logout" && <p role="status">Cerrando sesión…</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {action !== "logout" && <App session={session} />}
+    </main>
   );
 }
 

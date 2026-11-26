@@ -1,5 +1,8 @@
-import axios from "axios";
-import { expireAccess, getSession } from "./auth/session-store.ts";
+import axios, { CanceledError } from "axios";
+import type { InternalAxiosRequestConfig } from "axios";
+import { parseTokenPair } from "./auth/auth-contract.ts";
+import { closeSession } from "./auth/session-lifecycle.ts";
+import { getSession, renewSession } from "./auth/session-store.ts";
 import type { Session } from "./auth/session-store.ts";
 
 const rawUrl = import.meta.env.VITE_API_URL?.trim();
@@ -30,37 +33,150 @@ const options = {
   headers: { Accept: "application/json" },
 };
 
-// Registro, acceso y comprobación inicial de identidad.
+// Registro, acceso, identidad inicial, renovación y cierre (sin interceptor).
 export const authApi = axios.create(options);
 
 // Operaciones que requieren una sesión local.
 export const api = axios.create(options);
 
-const requestSessions = new WeakMap<object, Session>();
+type PrivateRequest = InternalAxiosRequestConfig & {
+  gestorSessionId?: number;
+  gestorRetried?: boolean;
+};
 
-api.interceptors.request.use((config) => {
+const requestSessions = new WeakMap<object, Session>();
+let renewal: { id: number; result: Promise<void> } | undefined;
+let closingId: number | undefined;
+
+function activeSession(expectedId?: number): Session {
   const session = getSession();
-  if (!session || session.expiresAt <= Date.now()) {
-    throw new Error("Renueva la sesión antes de consultar asignaturas.");
+  if (
+    !session ||
+    session.id === closingId ||
+    (expectedId !== undefined && session.id !== expectedId)
+  ) {
+    throw new CanceledError("La sesión de esta solicitud ya no está activa.");
   }
+  return session;
+}
+
+// Todas las respuestas 401 de una misma sesión comparten una sola renovación.
+export async function renewAccess(id: number): Promise<void> {
+  const session = activeSession(id);
+  if (renewal?.id === id) return renewal.result;
+  const token = session.refreshToken;
+  if (
+    !token ||
+    session.refreshExpiresAt === null ||
+    session.refreshExpiresAt <= Date.now()
+  ) {
+    closeSession(id, "La sesión venció. Inicia sesión nuevamente.");
+    throw new Error("La credencial de renovación venció.");
+  }
+
+  const result = (async () => {
+    try {
+      const { data } = await authApi.post<unknown>("/auth/refresh", {
+        refresh_token: token,
+      });
+      activeSession(id);
+      if (!renewSession(id, token, parseTokenPair(data))) {
+        throw new Error("La renovación ya no corresponde a la sesión activa.");
+      }
+    } catch (error) {
+      const status = axios.isAxiosError(error)
+        ? error.response?.status
+        : undefined;
+      // Un 429 ocurre antes de rotar: la sesión local se conserva. Cualquier
+      // otro fallo deja el refresh en estado incierto y exige volver a entrar.
+      if (getSession()?.id === id && closingId !== id && status !== 429) {
+        const message =
+          status === 401
+            ? "La sesión ya no se puede renovar. Inicia sesión nuevamente."
+            : "No se pudo confirmar la renovación. Inicia sesión nuevamente.";
+        closeSession(id, message);
+      }
+      throw error;
+    }
+  })();
+
+  renewal = { id, result };
+  try {
+    await result;
+  } finally {
+    if (renewal?.result === result) renewal = undefined;
+  }
+}
+
+export async function signOut(id: number): Promise<void> {
+  const session = activeSession(id);
+  closingId = id;
+  let message =
+    "Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor.";
+  try {
+    if (session.refreshToken) {
+      const { data } = await authApi.post<unknown>("/auth/logout", {
+        refresh_token: session.refreshToken,
+      });
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "ok" in data &&
+        data.ok === true
+      ) {
+        message = "Sesión cerrada en el servidor.";
+      }
+    }
+  } catch {
+    // El cierre local se completa incluso si falla la solicitud al servidor.
+  } finally {
+    closeSession(id, message);
+    if (closingId === id) closingId = undefined;
+  }
+}
+
+api.interceptors.request.use((config: PrivateRequest) => {
+  const session = activeSession(config.gestorSessionId);
+  config.gestorSessionId = session.id;
   config.headers.set("Authorization", `Bearer ${session.accessToken}`);
   requestSessions.set(config, session);
   return config;
 });
 
-// Un 401 solo expira el access que efectivamente se envió; uno tardío no
-// afecta a un access renovado después.
 api.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
+  async (error: unknown) => {
     if (
-      axios.isAxiosError(error) &&
-      error.response?.status === 401 &&
-      error.config
+      !axios.isAxiosError(error) ||
+      error.response?.status !== 401 ||
+      !error.config
     ) {
-      const sent = requestSessions.get(error.config);
-      if (sent) expireAccess(sent.id, sent.accessToken);
+      throw error;
     }
-    return Promise.reject(error);
+
+    const config: PrivateRequest = error.config;
+    const sent = requestSessions.get(config);
+    if (!sent || config.signal?.aborted) throw error;
+
+    const current = activeSession(sent.id);
+    const samePair =
+      sent.accessToken === current.accessToken &&
+      sent.refreshToken === current.refreshToken;
+
+    if (config.gestorRetried) {
+      if (samePair)
+        closeSession(
+          sent.id,
+          "La API rechazó el acceso renovado. Inicia sesión nuevamente.",
+        );
+      throw error;
+    }
+
+    // Otro 401 puede haber renovado el par mientras viajaba esta respuesta.
+    if (samePair) await renewAccess(sent.id);
+    if (config.signal?.aborted) throw new CanceledError();
+    activeSession(sent.id);
+    const retry: PrivateRequest = { ...config, gestorRetried: true };
+    return api.request(retry);
   },
 );

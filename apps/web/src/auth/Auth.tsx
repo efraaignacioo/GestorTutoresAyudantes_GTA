@@ -53,36 +53,32 @@ export default function Auth({ notice }: { notice: string }) {
   }
 
   return (
-    <main>
-      <header>
+    <main className="auth-layout">
+      <section className="panel auth-panel" aria-labelledby="auth-heading">
         <p className="eyebrow">Gestor de Tutores y Ayudantes</p>
         <h1>Portal Docente</h1>
-        <p>Inicia sesión para gestionar tus asignaturas.</p>
-      </header>
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      )}
-      <section aria-labelledby="auth-heading">
+        {notice && (
+          <p role="status" className="notice">
+            {notice}
+          </p>
+        )}
+
         <h2 id="auth-heading">{signup ? "Crear cuenta" : "Iniciar sesión"}</h2>
         <form onSubmit={(event) => void handleSubmit(event)}>
-          <div>
-            <label htmlFor="email">Correo</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              maxLength={254}
-              required
-              disabled={pending}
-            />
-          </div>
+          <label htmlFor="email">Correo</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            maxLength={254}
+            required
+            disabled={pending}
+          />
           {signup && (
-            <div>
+            <>
               <label htmlFor="name">Nombre (opcional)</label>
               <input
                 id="name"
@@ -93,27 +89,25 @@ export default function Auth({ notice }: { notice: string }) {
                 maxLength={80}
                 disabled={pending}
               />
-            </div>
+            </>
           )}
-          <div>
-            <label htmlFor="password">Contraseña</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete={signup ? "new-password" : "current-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              disabled={pending}
-              aria-describedby="password-help"
-            />
-            <p id="password-help" className="muted">
-              {signup
-                ? "Al menos 15 caracteres; máximo 72 bytes UTF-8. No se recortan espacios."
-                : "Usa la contraseña de tu cuenta."}
-            </p>
-          </div>
+          <label htmlFor="password">Contraseña</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete={signup ? "new-password" : "current-password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+            disabled={pending}
+            aria-describedby="password-help"
+          />
+          <p id="password-help" className="muted">
+            {signup
+              ? "Al menos 15 caracteres; máximo 72 bytes UTF-8. No se recortan espacios."
+              : "Usa la contraseña de tu cuenta."}
+          </p>
           <button type="submit" disabled={pending}>
             {pending ? "Procesando..." : signup ? "Crear cuenta" : "Entrar"}
           </button>
@@ -135,8 +129,8 @@ export default function Auth({ notice }: { notice: string }) {
           {signup ? "Ya tengo cuenta" : "Necesito crear una cuenta"}
         </button>
         <p className="muted">
-          Al recargar o cerrar esta pestaña, tendrás que iniciar sesión de
-          nuevo.
+          Si recargas o cierras esta pestaña, tendrás que volver a iniciar
+          sesión.
         </p>
       </section>
     </main>

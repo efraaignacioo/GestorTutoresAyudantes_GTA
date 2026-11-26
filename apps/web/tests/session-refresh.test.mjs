@@ -4,7 +4,6 @@ import { parseTokenPair } from "../src/auth/auth-contract.ts";
 import {
   beginSession,
   dropSession,
-  expireAccess,
   getSession,
   renewSession,
 } from "../src/auth/session-store.ts";
@@ -12,6 +11,7 @@ import {
 const user = {
   sub: "3e8dbe3d-f82c-44ca-bf5c-e8c918a101c1",
   email: "a@example.test",
+  role: "PROFESSOR",
   name: null,
 };
 const pair = {
@@ -32,19 +32,16 @@ test("exige refresh y vigencia válida además del contrato de acceso", () => {
     assert.throws(() => parseTokenPair(bad));
 });
 
-test("renueva la sesión local y descarta un 401 del access anterior", () => {
+test("renueva la sesión local y descarta una segunda renovación del refresh anterior", () => {
   const session = beginSession("access-viejo", user, 900, {
     token: "viejo",
     expiresIn: 120,
   });
-  assert.equal(expireAccess(session.id, session.accessToken), true);
-  assert.equal(getSession()?.expiresAt, 0);
   assert.equal(renewSession(session.id, "viejo", pair), true);
   assert.equal(getSession()?.id, session.id);
   assert.equal(getSession()?.accessToken, pair.access_token);
   assert.equal(getSession()?.refreshToken, pair.refresh_token);
   assert.ok(getSession().refreshExpiresAt <= session.refreshExpiresAt);
-  assert.equal(expireAccess(session.id, session.accessToken), false);
   assert.equal(renewSession(session.id, "viejo", pair), false);
   dropSession(session.id, "");
 });
