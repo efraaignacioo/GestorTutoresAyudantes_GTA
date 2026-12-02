@@ -54,6 +54,18 @@ const assignment = {
       createdAt: "2026-11-22T12:00:00.000Z",
       updatedAt: "2026-11-22T12:00:00.000Z",
     },
+    {
+      id: "00000000-0000-4000-8000-000000000042",
+      courseAssistantId: "00000000-0000-4000-8000-000000000020",
+      date: "2026-11-23T00:00:00.000Z",
+      hours: 30,
+      description: "Registro rechazado",
+      status: "REJECTED",
+      reviewedById: "00000000-0000-4000-8000-000000000001",
+      rejectionReason: "No corresponde",
+      createdAt: "2026-11-23T12:00:00.000Z",
+      updatedAt: "2026-11-24T12:00:00.000Z",
+    },
   ],
 };
 
@@ -62,9 +74,10 @@ test("valida contratos de ayudante y asignaciones con Decimal en horas", () => {
   const parsed = parseAssignments([assignment]);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].timeLogs[0].hours, 2.5);
-  assert.deepEqual(summarizeHours(parsed[0].timeLogs), {
+  assert.deepEqual(summarizeHours(parsed[0].timeLogs, assignment.maxHours), {
     approved: 2.5,
     pending: 1.5,
+    remaining: 16,
   });
 });
 
@@ -114,6 +127,7 @@ test("valida creación de ayudante, asignación y registro de horas", () => {
       date: "2026-11-20",
       hours: "2.25",
       description: "  Laboratorio  ",
+      maxHoursAvailable: 4,
     }),
     {
       date: "2026-11-20",
@@ -126,6 +140,7 @@ test("valida creación de ayudante, asignación y registro de horas", () => {
       date: "2026-02-30",
       hours: "2",
       description: "Laboratorio",
+      maxHoursAvailable: 4,
     }),
   );
   assert.throws(() =>
@@ -133,6 +148,17 @@ test("valida creación de ayudante, asignación y registro de horas", () => {
       date: "2026-11-20",
       hours: "2.123",
       description: "Laboratorio",
+      maxHoursAvailable: 4,
     }),
+  );
+  assert.throws(
+    () =>
+      createTimeLogInput({
+        date: "2026-11-20",
+        hours: "5",
+        description: "Laboratorio",
+        maxHoursAvailable: 4,
+      }),
+    /Solo puedes registrar 4 horas más/,
   );
 });

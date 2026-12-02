@@ -265,6 +265,7 @@ export function createTimeLogInput(data: {
   date: string;
   hours: string;
   description: string;
+  maxHoursAvailable: number;
 }): CreateTimeLogInput {
   if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(data.date)) {
     throw new Error("Selecciona una fecha válida.");
@@ -287,6 +288,15 @@ export function createTimeLogInput(data: {
       "Las horas deben estar entre 0.01 y 99.99 con hasta 2 decimales.",
     );
   }
+  if (
+    !Number.isFinite(data.maxHoursAvailable) ||
+    data.maxHoursAvailable < 0 ||
+    normalizedHours > data.maxHoursAvailable
+  ) {
+    throw new Error(
+      `Solo puedes registrar ${Math.max(data.maxHoursAvailable, 0)} horas más para esta asignación.`,
+    );
+  }
   const description = data.description.trim();
   if (description.length === 0) {
     throw new Error("Describe las labores realizadas.");
@@ -298,15 +308,19 @@ export function createTimeLogInput(data: {
   };
 }
 
-export function summarizeHours(logs: readonly TimeLog[]) {
-  let approved = 0;
-  let pending = 0;
+export function summarizeHours(logs: readonly TimeLog[], maxHours: number) {
+  let approvedCents = 0;
+  let pendingCents = 0;
   for (const log of logs) {
-    if (log.status === "APPROVED") approved += log.hours;
-    else if (log.status === "PENDING") pending += log.hours;
+    const hoursCents = Math.round(log.hours * 100);
+    if (log.status === "APPROVED") approvedCents += hoursCents;
+    else if (log.status === "PENDING") pendingCents += hoursCents;
   }
   return {
-    approved: Math.round(approved * 100) / 100,
-    pending: Math.round(pending * 100) / 100,
+    approved: approvedCents / 100,
+    pending: pendingCents / 100,
+    remaining:
+      Math.max(Math.round(maxHours * 100) - approvedCents - pendingCents, 0) /
+      100,
   };
 }

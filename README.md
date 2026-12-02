@@ -84,36 +84,38 @@ Abre dos terminales desde la raíz del proyecto:
 
 ---
 
-## 🧪 Pruebas y verificación de calidad
+## 🧪 Pruebas automatizables de API y calidad
 
-- **Script de pruebas E2E / API en PowerShell (Positivas y Negativas):**
-  _(Con la API y Docker corriendo en otra terminal):_
+El script PowerShell muestra cada verificación por separado, imprime un resumen
+`PASS/FAIL/SKIP` e identifica el commit y si el árbol de trabajo tiene cambios.
+No ejecuta pruebas de navegador ni del frontend.
 
-  ```powershell
-  .\run-tests.ps1
-  ```
+```powershell
+# Prisma, pruebas API, autenticación, lint y build de API
+.\run-tests.ps1
 
-- **Pruebas de contrato del frontend (14 pruebas):**
+# Ejecutar una sección específica: prisma, unit, config o quality
+.\run-tests.ps1 -Section unit
+.\run-tests.ps1 -Section config
+```
 
-  ```powershell
-  pnpm --filter @gestor/web test
-  ```
+La integración HTTP requiere la API y PostgreSQL locales. Crea cuentas y cursos
+temporales y cambia roles; ejecútala solo con una base de datos local de pruebas:
 
-- **Pruebas de configuración del backend (5 pruebas):**
+```powershell
+.\run-tests.ps1 -Section integration -AllowLocalIntegration
+```
 
-  ```powershell
-  pnpm --filter @gestor/api exec node --test checks/auth-settings.check.mjs
-  ```
+La integración incluye `checks/session-flow.check.mjs`,
+`checks/auth-smoke.mjs` y el estado de las migraciones Prisma. Las pruebas web
+automatizadas son independientes de este script:
 
-- **Smoke test de integración con dos usuarios (34 comprobaciones HTTP):**
-  _(Con la API y Docker corriendo):_
+```powershell
+pnpm --filter @gestor/web test
+```
 
-  ```powershell
-  pnpm --filter @gestor/api exec node checks/auth-smoke.mjs
-  ```
+Para validar el workspace completo, incluido el frontend:
 
-- **Chequeo de formato y linter:**
-  ```powershell
-  pnpm format:check
-  pnpm lint
-  ```
+```powershell
+pnpm check
+```

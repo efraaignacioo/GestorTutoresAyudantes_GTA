@@ -232,8 +232,11 @@ try {
   const now = Math.floor(Date.now() / 1000);
   const claims = {
     sub: me.sub,
-    iss: "taskboard-api",
-    aud: "taskboard-web",
+    kind: "access",
+    jti: randomUUID(),
+    role: "PROFESSOR",
+    iss: "gestor-api",
+    aud: "gestor-web",
     iat: now,
     exp: now + 60,
   };

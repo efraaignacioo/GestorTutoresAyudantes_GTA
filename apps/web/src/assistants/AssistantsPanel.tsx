@@ -492,7 +492,10 @@ export default function AssistantsPanel({
               {assignmentsQuery.data && assignmentsQuery.data.length > 0 && (
                 <ul className="course-list">
                   {assignmentsQuery.data.map((assignment: CourseAssignment) => {
-                    const summary = summarizeHours(assignment.timeLogs);
+                    const summary = summarizeHours(
+                      assignment.timeLogs,
+                      assignment.maxHours,
+                    );
                     return (
                       <li className="course-item" key={assignment.id}>
                         <div className="toolbar">
@@ -524,7 +527,8 @@ export default function AssistantsPanel({
                         <p className="muted">
                           Estado: {assistantStatusLabels[assignment.status]} ·
                           Aprobadas: {summary.approved} / {assignment.maxHours}{" "}
-                          h · Pendientes: {summary.pending} h
+                          h · Por registrar: {summary.remaining} h · En
+                          revisión: {summary.pending} h
                         </p>
 
                         {assignment.timeLogs.length === 0 ? (

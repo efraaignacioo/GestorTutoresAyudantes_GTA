@@ -34,6 +34,12 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
   const selectedAssignmentId = assignments.some((a) => a.id === assignmentId)
     ? assignmentId
     : (assignments[0]?.id ?? "");
+  const selectedAssignment = assignments.find(
+    (assignment) => assignment.id === selectedAssignmentId,
+  );
+  const selectedHours = selectedAssignment
+    ? summarizeHours(selectedAssignment.timeLogs, selectedAssignment.maxHours)
+    : null;
 
   const logMutation = useMutation({
     mutationFn: (vars: {
@@ -59,7 +65,12 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
     setNotice("");
     logMutation.reset();
     try {
-      const input = createTimeLogInput({ date, hours, description });
+      const input = createTimeLogInput({
+        date,
+        hours,
+        description,
+        maxHoursAvailable: selectedHours?.remaining ?? 0,
+      });
       logMutation.mutate({ assignmentId: selectedAssignmentId, input });
     } catch (cause) {
       setInputError(apiErrorMessage(cause));
@@ -128,13 +139,18 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
                       type="number"
                       step="0.01"
                       min="0.01"
-                      max="99.99"
+                      max={Math.min(99.99, selectedHours?.remaining ?? 0)}
                       required
                       value={hours}
+                      disabled={selectedHours?.remaining === 0}
                       onChange={(e) => setHours(e.target.value)}
                     />
                   </div>
                 </div>
+                <p className="muted">
+                  Horas disponibles para registrar:{" "}
+                  {selectedHours?.remaining ?? 0} h
+                </p>
 
                 <label htmlFor="log-description">Descripción</label>
                 <textarea
@@ -147,8 +163,16 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
                   placeholder="Ej. Apoyo en laboratorio y corrección de guías"
                 />
 
-                <button className="primary" type="submit">
-                  {busy ? "Registrando…" : "Registrar horas"}
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={busy || selectedHours?.remaining === 0}
+                >
+                  {busy
+                    ? "Registrando…"
+                    : selectedHours?.remaining === 0
+                      ? "Tope de horas alcanzado"
+                      : "Registrar horas"}
                 </button>
               </fieldset>
             </form>
@@ -183,7 +207,10 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
           {assignments.length > 0 && (
             <ul className="course-list">
               {assignments.map((assignment) => {
-                const summary = summarizeHours(assignment.timeLogs);
+                const summary = summarizeHours(
+                  assignment.timeLogs,
+                  assignment.maxHours,
+                );
                 return (
                   <li className="course-item" key={assignment.id}>
                     <h3>
@@ -193,7 +220,8 @@ export default function AssistantWorkspace({ session }: { session: Session }) {
                     <p className="muted">
                       Estado: {assistantStatusLabels[assignment.status]} ·
                       Aprobadas: {summary.approved} / {assignment.maxHours} h ·
-                      Pendientes: {summary.pending} h
+                      Por registrar: {summary.remaining} h · En revisión:{" "}
+                      {summary.pending} h
                     </p>
                     {assignment.timeLogs.length === 0 ? (
                       <p className="muted">Sin registros de horas aún.</p>

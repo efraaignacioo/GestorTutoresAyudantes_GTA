@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { AuthUser } from "../auth/auth-user.js";
-import { Role } from "../generated/prisma/client.js";
+import { Prisma, Role } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { PasswordService } from "../users/password.service.js";
 import { AssignCourseDto } from "./dto/assign-course.dto.js";
@@ -242,24 +242,64 @@ export class AssistantsService {
   ) {
     await this.findOne(assistantId, actor);
 
-    const assignment = await this.prisma.courseAssistant.findFirst({
-      where: { id: assignmentId, assistantId },
-      select: { id: true },
-    });
-    if (!assignment) {
-      throw new NotFoundException(
-        "La asignación indicada no existe para este ayudante",
-      );
-    }
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const assignment = await tx.courseAssistant.findFirst({
+            where: { id: assignmentId, assistantId },
+            select: { id: true, maxHours: true },
+          });
+          if (!assignment) {
+            throw new NotFoundException(
+              "La asignación indicada no existe para este ayudante",
+            );
+          }
 
-    return this.prisma.timeLog.create({
-      data: {
-        courseAssistantId: assignment.id,
-        date: new Date(`${dto.date}T00:00:00.000Z`),
-        hours: dto.hours,
-        description: dto.description,
-      },
-    });
+          const loggedHours = await tx.timeLog.aggregate({
+            where: {
+              courseAssistantId: assignment.id,
+              status: { in: ["APPROVED", "PENDING"] },
+            },
+            _sum: { hours: true },
+          });
+          const usedCents = Math.round(
+            Number(loggedHours._sum.hours ?? 0) * 100,
+          );
+          const availableCents = Math.max(
+            assignment.maxHours * 100 - usedCents,
+            0,
+          );
+          const requestedCents = Math.round(dto.hours * 100);
+          if (requestedCents > availableCents) {
+            throw new ConflictException(
+              `Solo puedes registrar ${availableCents / 100} horas más para esta asignación.`,
+            );
+          }
+
+          return tx.timeLog.create({
+            data: {
+              courseAssistantId: assignment.id,
+              date: new Date(`${dto.date}T00:00:00.000Z`),
+              hours: dto.hours,
+              description: dto.description,
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034"
+      ) {
+        throw new ConflictException(
+          "El saldo de horas cambió mientras registrabas. Recarga e inténtalo nuevamente.",
+        );
+      }
+      throw error;
+    }
   }
 
   async reviewTimeLog(

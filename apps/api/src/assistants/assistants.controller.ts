@@ -184,6 +184,9 @@ export class AssistantsController {
     description: "UUID de la asignación",
   })
   @ApiCreatedResponse({ description: "Registro de horas creado" })
+  @ApiConflictResponse({
+    description: "Las horas solicitadas superan el saldo de la asignación",
+  })
   @ApiBadRequestResponse({
     description: "UUID, fecha, horas o descripción inválidos",
   })
