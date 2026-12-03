@@ -129,11 +129,14 @@ export default function AssistantsPanel({
 
   const deleteMutation = useMutation({
     mutationFn: deleteAssistant,
-    onSuccess: async () => {
+    onSuccess: async (_, deletedId) => {
       if (getSession()?.id !== session.id) return;
       setSelectedId(null);
       setNotice("Ayudante eliminado.");
-      await client.invalidateQueries({ queryKey: scope });
+      client.removeQueries({
+        queryKey: [...scope, "assignments", deletedId],
+      });
+      await client.invalidateQueries({ queryKey: [...scope, "list"] });
     },
   });
 
@@ -190,9 +193,19 @@ export default function AssistantsPanel({
       setRejectingLogId(null);
       setRejectionReason("");
       setNotice("Asignatura quitada del ayudante.");
-      await client.invalidateQueries({
-        queryKey: [...scope, "assignments", vars.assistantId],
+      const updatedList = await client.fetchQuery({
+        queryKey: [...scope, "list", { skip, take: PAGE_SIZE }],
+        queryFn: ({ signal }) => listAssistants(skip, PAGE_SIZE, signal),
       });
+      if (updatedList.some((item) => item.id === vars.assistantId)) {
+        await client.invalidateQueries({
+          queryKey: [...scope, "assignments", vars.assistantId],
+        });
+      } else {
+        client.removeQueries({
+          queryKey: [...scope, "assignments", vars.assistantId],
+        });
+      }
     },
   });
 
