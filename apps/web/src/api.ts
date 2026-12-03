@@ -5,7 +5,12 @@ import { closeSession } from "./auth/session-lifecycle.ts";
 import { getSession, renewSession } from "./auth/session-store.ts";
 import type { Session } from "./auth/session-store.ts";
 
-const rawUrl = import.meta.env.VITE_API_URL?.trim();
+// Vite inyecta import.meta.env en el navegador. Las pruebas de Node, que
+// importan este módulo sin Vite, entregan VITE_API_URL por process.env.
+const nodeEnv = (
+  globalThis as { process?: { env?: Record<string, string | undefined> } }
+).process?.env;
+const rawUrl = (import.meta.env?.VITE_API_URL ?? nodeEnv?.VITE_API_URL)?.trim();
 if (!rawUrl) {
   throw new Error(
     "Falta VITE_API_URL. Configura apps/web/.env y reinicia Vite.",
