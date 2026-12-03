@@ -7,6 +7,7 @@ import {
   parseTimeLog,
 } from "./assistant-contract.ts";
 import type {
+  AssignCourseByEmailInput,
   AssignCourseInput,
   Assistant,
   CourseAssignment,
@@ -75,6 +76,16 @@ export async function assignCourseToAssistant(
 ): Promise<CourseAssignment> {
   const { data } = await api.post<unknown>(
     `/assistants/${encodeURIComponent(assistantId)}/assignments`,
+    input,
+  );
+  return parseAssignment(data);
+}
+
+export async function assignCourseByEmail(
+  input: AssignCourseByEmailInput,
+): Promise<CourseAssignment> {
+  const { data } = await api.post<unknown>(
+    "/assistants/assignments/by-email",
     input,
   );
   return parseAssignment(data);

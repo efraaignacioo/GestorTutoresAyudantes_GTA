@@ -85,6 +85,7 @@ export async function renewAccess(id: number): Promise<void> {
       const status = axios.isAxiosError(error)
         ? error.response?.status
         : undefined;
+      // Un 429 es un límite temporal, no una revocación: conserva la sesión para reintentar.
       if (getSession()?.id === id && closingId !== id && status !== 429) {
         const message =
           status === 401

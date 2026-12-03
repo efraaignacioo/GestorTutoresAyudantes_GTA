@@ -41,6 +41,7 @@ export class SessionTokensService {
 
   async rotate(token: string) {
     const claims = await this.verifyRefresh(token);
+    // Un refresh vencido o inválido se rechaza con 401 antes de iniciar la transacción.
     if (!claims) throw new UnauthorizedException("Renovación no válida.");
 
     const response = await this.prisma.$transaction(

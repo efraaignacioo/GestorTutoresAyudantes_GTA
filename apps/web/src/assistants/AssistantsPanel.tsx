@@ -7,6 +7,7 @@ import { listCourses } from "../courses/courses.api.ts";
 import type { Session } from "../auth/session-store.ts";
 import { getSession } from "../auth/session-store.ts";
 import {
+  assignCourseByEmailInput,
   assignCourseInput,
   assistantStatusLabels,
   createAssistantInput,
@@ -19,6 +20,7 @@ import type {
   CourseAssignment,
 } from "./assistant-contract.ts";
 import {
+  assignCourseByEmail,
   assignCourseToAssistant,
   createAssistant,
   deleteAssistant,
@@ -45,6 +47,14 @@ export default function AssistantsPanel({
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [initialCourseId, setInitialCourseId] = useState("");
+  const [initialMaxHours, setInitialMaxHours] = useState("20");
+
+  const [existingEmail, setExistingEmail] = useState("");
+  const [existingCourseId, setExistingCourseId] = useState("");
+  const [existingMaxHours, setExistingMaxHours] = useState("20");
+  const [existingStatus, setExistingStatus] =
+    useState<AssistantStatus>("ACTIVE");
 
   const [courseId, setCourseId] = useState("");
   const [maxHours, setMaxHours] = useState("20");
@@ -91,10 +101,28 @@ export default function AssistantsPanel({
       setEmail("");
       setName("");
       setPassword("");
+      setInitialCourseId("");
+      setInitialMaxHours("20");
       setInputError("");
       setNotice("Ayudante registrado.");
       setSkip(0);
       setSelectedId(created.id);
+      await client.invalidateQueries({ queryKey: scope });
+    },
+  });
+
+  const assignByEmailMutation = useMutation({
+    mutationFn: assignCourseByEmail,
+    onSuccess: async (assignment) => {
+      if (getSession()?.id !== session.id) return;
+      setExistingEmail("");
+      setExistingCourseId("");
+      setExistingMaxHours("20");
+      setExistingStatus("ACTIVE");
+      setInputError("");
+      setNotice("Ayudante existente vinculado a la asignatura.");
+      setSkip(0);
+      setSelectedId(assignment.assistantId);
       await client.invalidateQueries({ queryKey: scope });
     },
   });
@@ -170,6 +198,7 @@ export default function AssistantsPanel({
 
   const busy =
     createMutation.isPending ||
+    assignByEmailMutation.isPending ||
     deleteMutation.isPending ||
     assignMutation.isPending ||
     reviewMutation.isPending ||
@@ -179,6 +208,7 @@ export default function AssistantsPanel({
     setInputError("");
     setNotice("");
     createMutation.reset();
+    assignByEmailMutation.reset();
     deleteMutation.reset();
     assignMutation.reset();
     reviewMutation.reset();
@@ -190,8 +220,32 @@ export default function AssistantsPanel({
     if (busy) return;
     clearFeedback();
     try {
-      const input = createAssistantInput({ email, name, password });
+      const input = createAssistantInput({
+        email,
+        name,
+        password,
+        courseId: initialCourseId || undefined,
+        maxHours: initialMaxHours,
+        requireCourse: !admin,
+      });
       createMutation.mutate(input);
+    } catch (cause) {
+      setInputError(apiErrorMessage(cause));
+    }
+  }
+
+  function handleAssignByEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    clearFeedback();
+    try {
+      const input = assignCourseByEmailInput({
+        email: existingEmail,
+        courseId: existingCourseId,
+        maxHours: existingMaxHours,
+        status: existingStatus,
+      });
+      assignByEmailMutation.mutate(input);
     } catch (cause) {
       setInputError(apiErrorMessage(cause));
     }
@@ -213,6 +267,9 @@ export default function AssistantsPanel({
     inputError ||
     (createMutation.isError
       ? apiErrorMessage(createMutation.error, true)
+      : "") ||
+    (assignByEmailMutation.isError
+      ? apiErrorMessage(assignByEmailMutation.error, true)
       : "") ||
     (deleteMutation.isError
       ? apiErrorMessage(deleteMutation.error, true)
@@ -283,8 +340,142 @@ export default function AssistantsPanel({
                   Mínimo 6 caracteres y máximo 72 bytes UTF-8.
                 </p>
 
-                <button className="primary" type="submit">
+                <label htmlFor="assistant-course">
+                  {admin
+                    ? "Asignatura inicial (opcional)"
+                    : "Asignatura inicial"}
+                </label>
+                <select
+                  id="assistant-course"
+                  name="courseId"
+                  required={!admin}
+                  value={initialCourseId}
+                  onChange={(e) => setInitialCourseId(e.target.value)}
+                >
+                  <option value="">
+                    {admin
+                      ? "Sin asignar por ahora"
+                      : "Selecciona una asignatura…"}
+                  </option>
+                  {availableCourses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.code} — {course.name} ({course.term})
+                    </option>
+                  ))}
+                </select>
+
+                {initialCourseId && (
+                  <>
+                    <label htmlFor="assistant-max-hours">
+                      Tope de horas (1–80)
+                    </label>
+                    <input
+                      id="assistant-max-hours"
+                      name="maxHours"
+                      type="number"
+                      min={1}
+                      max={80}
+                      required
+                      value={initialMaxHours}
+                      onChange={(e) => setInitialMaxHours(e.target.value)}
+                    />
+                  </>
+                )}
+
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={!admin && availableCourses.length === 0}
+                >
                   {createMutation.isPending ? "Registrando…" : "Crear ayudante"}
+                </button>
+                {!admin && availableCourses.length === 0 && (
+                  <p className="muted">
+                    Crea primero una asignatura en «Mis asignaturas» para poder
+                    registrar ayudantes.
+                  </p>
+                )}
+              </fieldset>
+            </form>
+          </section>
+
+          <section className="panel" aria-labelledby="link-assistant-heading">
+            <h2 id="link-assistant-heading">
+              Vincular ayudante existente por correo
+            </h2>
+            <form onSubmit={handleAssignByEmail}>
+              <fieldset disabled={busy}>
+                <label htmlFor="existing-assistant-email">
+                  Correo del ayudante
+                </label>
+                <input
+                  id="existing-assistant-email"
+                  name="email"
+                  type="email"
+                  required
+                  maxLength={254}
+                  value={existingEmail}
+                  onChange={(e) => setExistingEmail(e.target.value)}
+                  placeholder="ej. ayudante@utalca.cl"
+                />
+
+                <label htmlFor="existing-assistant-course">Asignatura</label>
+                <select
+                  id="existing-assistant-course"
+                  name="courseId"
+                  required
+                  value={existingCourseId}
+                  onChange={(e) => setExistingCourseId(e.target.value)}
+                >
+                  <option value="">Selecciona una asignatura…</option>
+                  {availableCourses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.code} — {course.name} ({course.term})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="form-grid">
+                  <div>
+                    <label htmlFor="existing-max-hours">
+                      Tope de horas (1–80)
+                    </label>
+                    <input
+                      id="existing-max-hours"
+                      name="maxHours"
+                      type="number"
+                      min={1}
+                      max={80}
+                      required
+                      value={existingMaxHours}
+                      onChange={(e) => setExistingMaxHours(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="existing-status">Estado</label>
+                    <select
+                      id="existing-status"
+                      name="status"
+                      value={existingStatus}
+                      onChange={(e) =>
+                        setExistingStatus(e.target.value as AssistantStatus)
+                      }
+                    >
+                      {Object.entries(assistantStatusLabels).map(
+                        ([val, label]) => (
+                          <option key={val} value={val}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                <button type="submit" disabled={availableCourses.length === 0}>
+                  {assignByEmailMutation.isPending
+                    ? "Vinculando…"
+                    : "Vincular a asignatura"}
                 </button>
               </fieldset>
             </form>
@@ -292,7 +483,9 @@ export default function AssistantsPanel({
 
           <section className="panel" aria-labelledby="assistants-list-heading">
             <div className="toolbar">
-              <h2 id="assistants-list-heading">Ayudantes</h2>
+              <h2 id="assistants-list-heading">
+                {admin ? "Todos los ayudantes" : "Mis ayudantes"}
+              </h2>
               <button
                 type="button"
                 disabled={assistantsQuery.isFetching || busy}
@@ -311,7 +504,13 @@ export default function AssistantsPanel({
             )}
             {!assistantsQuery.isError &&
               !assistantsQuery.isFetching &&
-              assistants.length === 0 && <p>No hay ayudantes registrados.</p>}
+              assistants.length === 0 && (
+                <p>
+                  {admin
+                    ? "No hay ayudantes registrados."
+                    : "No tienes ayudantes asignados en tus asignaturas."}
+                </p>
+              )}
 
             {assistants.length > 0 && (
               <ul className="course-list">
@@ -334,25 +533,23 @@ export default function AssistantsPanel({
                         >
                           {selected ? "Seleccionado" : "Ver horas y ramos"}
                         </button>
-                        {admin && (
-                          <button
-                            type="button"
-                            className="danger"
-                            disabled={busy}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `¿Eliminar al ayudante «${assistant.name}»?`,
-                                )
-                              ) {
-                                clearFeedback();
-                                deleteMutation.mutate(assistant.id);
-                              }
-                            }}
-                          >
-                            Eliminar
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `¿Eliminar al ayudante «${assistant.name}»?`,
+                              )
+                            ) {
+                              clearFeedback();
+                              deleteMutation.mutate(assistant.id);
+                            }
+                          }}
+                        >
+                          Eliminar
+                        </button>
                       </div>
                     </li>
                   );
@@ -492,7 +689,10 @@ export default function AssistantsPanel({
               {assignmentsQuery.data && assignmentsQuery.data.length > 0 && (
                 <ul className="course-list">
                   {assignmentsQuery.data.map((assignment: CourseAssignment) => {
-                    const summary = summarizeHours(assignment.timeLogs);
+                    const summary = summarizeHours(
+                      assignment.timeLogs,
+                      assignment.maxHours,
+                    );
                     return (
                       <li className="course-item" key={assignment.id}>
                         <div className="toolbar">
@@ -524,7 +724,8 @@ export default function AssistantsPanel({
                         <p className="muted">
                           Estado: {assistantStatusLabels[assignment.status]} ·
                           Aprobadas: {summary.approved} / {assignment.maxHours}{" "}
-                          h · Pendientes: {summary.pending} h
+                          h · Por registrar: {summary.remaining} h · En
+                          revisión: {summary.pending} h
                         </p>
 
                         {assignment.timeLogs.length === 0 ? (

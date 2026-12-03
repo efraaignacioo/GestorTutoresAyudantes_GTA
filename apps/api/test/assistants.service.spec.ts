@@ -1,4 +1,8 @@
-import { NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { describe, expect, it, vi } from "vitest";
@@ -7,6 +11,13 @@ import { Role } from "../src/generated/prisma/client.js";
 import { AssistantsService } from "../src/assistants/assistants.service.js";
 import { CreateAssistantDto } from "../src/assistants/dto/create-assistant.dto.js";
 import { ReviewTimeLogDto } from "../src/assistants/dto/review-time-log.dto.js";
+
+const adminActor: AuthUser = {
+  sub: "00000000-0000-4000-8000-000000000001",
+  email: "admin@example.test",
+  name: "Admin",
+  role: Role.ADMIN,
+};
 
 const professorActor: AuthUser = {
   sub: "11111111-1111-4111-8111-111111111111",
@@ -53,6 +64,85 @@ describe("Assistants DTOs", () => {
 });
 
 describe("AssistantsService authorization and hashing", () => {
+  it("rejects registering hours above the remaining assignment limit", async () => {
+    const createMock = vi.fn().mockResolvedValue({ id: "new-log" });
+    const aggregateMock = vi.fn().mockResolvedValue({
+      _sum: { hours: "10.00" },
+    });
+    const transaction = vi.fn(async (callback) =>
+      callback({
+        courseAssistant: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "66666666-6666-4666-8666-666666666666",
+            maxHours: 20,
+          }),
+        },
+        timeLog: { aggregate: aggregateMock, create: createMock },
+      } as never),
+    );
+    const prisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: assistantActor.sub }),
+      },
+      $transaction: transaction,
+    };
+    const service = new AssistantsService(prisma as never, {} as never);
+
+    await expect(
+      service.createTimeLog(
+        assistantActor.sub,
+        "66666666-6666-4666-8666-666666666666",
+        { date: "2026-11-20", hours: 10.01, description: "Laboratorio" },
+        assistantActor,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(aggregateMock).toHaveBeenCalledWith({
+      where: {
+        courseAssistantId: "66666666-6666-4666-8666-666666666666",
+        status: { in: ["APPROVED", "PENDING"] },
+      },
+      _sum: { hours: true },
+    });
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a time log exactly equal to the remaining assignment limit", async () => {
+    const createMock = vi.fn().mockResolvedValue({ id: "new-log" });
+    const transaction = vi.fn(async (callback) =>
+      callback({
+        courseAssistant: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "66666666-6666-4666-8666-666666666666",
+            maxHours: 20,
+          }),
+        },
+        timeLog: {
+          aggregate: vi.fn().mockResolvedValue({
+            _sum: { hours: "10.00" },
+          }),
+          create: createMock,
+        },
+      } as never),
+    );
+    const prisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: assistantActor.sub }),
+      },
+      $transaction: transaction,
+    };
+    const service = new AssistantsService(prisma as never, {} as never);
+
+    await expect(
+      service.createTimeLog(
+        assistantActor.sub,
+        "66666666-6666-4666-8666-666666666666",
+        { date: "2026-11-20", hours: 10, description: "Laboratorio" },
+        assistantActor,
+      ),
+    ).resolves.toEqual({ id: "new-log" });
+    expect(createMock).toHaveBeenCalledOnce();
+  });
+
   it("hashes password on assistant creation instead of storing plaintext", async () => {
     const createMock = vi.fn().mockResolvedValue({
       id: assistantActor.sub,
@@ -61,22 +151,39 @@ describe("AssistantsService authorization and hashing", () => {
       role: Role.ASSISTANT,
       createdAt: new Date(),
     });
+    const assignmentCreateMock = vi.fn().mockResolvedValue({ id: "assign-1" });
     const prisma = {
-      user: {
-        findUnique: vi.fn().mockResolvedValue(null),
-        create: createMock,
-      },
+      $transaction: vi.fn(async (callback) =>
+        callback({
+          user: {
+            findUnique: vi.fn().mockResolvedValue(null),
+            create: createMock,
+          },
+          course: {
+            findFirst: vi.fn().mockResolvedValue({
+              id: "44444444-4444-4444-8444-444444444444",
+            }),
+          },
+          courseAssistant: {
+            create: assignmentCreateMock,
+          },
+        } as never),
+      ),
     };
     const passwords = {
       hash: vi.fn().mockResolvedValue("$2b$12$hashed_value"),
     };
 
     const service = new AssistantsService(prisma as never, passwords as never);
-    await service.create({
-      email: "nuevo@example.test",
-      name: "Nuevo",
-      password: "temporal123",
-    });
+    await service.create(
+      {
+        email: "nuevo@example.test",
+        name: "Nuevo",
+        password: "temporal123",
+        courseId: "44444444-4444-4444-8444-444444444444",
+      },
+      professorActor,
+    );
 
     expect(passwords.hash).toHaveBeenCalledWith("temporal123");
     expect(createMock).toHaveBeenCalledWith(
@@ -87,6 +194,89 @@ describe("AssistantsService authorization and hashing", () => {
         }),
       }),
     );
+    expect(assignmentCreateMock).toHaveBeenCalledOnce();
+  });
+
+  it("requires initial courseId when professor creates an assistant", async () => {
+    const service = new AssistantsService({} as never, {} as never);
+    await expect(
+      service.create(
+        {
+          email: "nuevo@example.test",
+          name: "Nuevo",
+          password: "temporal123",
+        },
+        professorActor,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("scopes findAll to professor's courses while ADMIN sees all assistants", async () => {
+    const findManyMock = vi.fn().mockResolvedValue([]);
+    const service = new AssistantsService(
+      { user: { findMany: findManyMock } } as never,
+      {} as never,
+    );
+
+    await service.findAll({ skip: 0, take: 20 }, professorActor);
+    expect(findManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          role: Role.ASSISTANT,
+          assignments: {
+            some: { course: { professorId: professorActor.sub } },
+          },
+        },
+      }),
+    );
+
+    await service.findAll({ skip: 0, take: 20 }, adminActor);
+    expect(findManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { role: Role.ASSISTANT },
+      }),
+    );
+  });
+
+  it("allows professor to delete exclusive assistant but blocks deleting shared assistant", async () => {
+    const deleteMock = vi.fn().mockResolvedValue({ id: assistantActor.sub });
+    const sharedPrisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: assistantActor.sub }),
+        delete: deleteMock,
+      },
+      courseAssistant: {
+        findFirst: vi.fn().mockResolvedValue({ id: "other-course-assign" }),
+      },
+    };
+    const sharedService = new AssistantsService(
+      sharedPrisma as never,
+      {} as never,
+    );
+    await expect(
+      sharedService.remove(assistantActor.sub, professorActor),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    const exclusivePrisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: assistantActor.sub }),
+        delete: deleteMock,
+      },
+      courseAssistant: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    };
+    const exclusiveService = new AssistantsService(
+      exclusivePrisma as never,
+      {} as never,
+    );
+    await expect(
+      exclusiveService.remove(assistantActor.sub, professorActor),
+    ).resolves.toEqual({ ok: true, id: assistantActor.sub });
+    expect(deleteMock).toHaveBeenCalledWith({
+      where: { id: assistantActor.sub },
+    });
   });
 
   it("blocks assistant from reading another assistant's assignments", async () => {
@@ -116,6 +306,45 @@ describe("AssistantsService authorization and hashing", () => {
         professorActor,
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("assigns an existing assistant by email to professor's own course", async () => {
+    const createMock = vi.fn().mockResolvedValue({ id: "assign-by-email" });
+    const prisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: assistantActor.sub }),
+      },
+      course: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ id: "44444444-4444-4444-8444-444444444444" }),
+      },
+      courseAssistant: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: createMock,
+      },
+    };
+    const service = new AssistantsService(prisma as never, {} as never);
+
+    await expect(
+      service.assignCourseByEmail(
+        {
+          email: "ayudante@example.test",
+          courseId: "44444444-4444-4444-8444-444444444444",
+          maxHours: 15,
+        },
+        professorActor,
+      ),
+    ).resolves.toEqual({ id: "assign-by-email" });
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          assistantId: assistantActor.sub,
+          courseId: "44444444-4444-4444-8444-444444444444",
+          maxHours: 15,
+        }),
+      }),
+    );
   });
 
   it("clears rejectionReason when approving a time log", async () => {

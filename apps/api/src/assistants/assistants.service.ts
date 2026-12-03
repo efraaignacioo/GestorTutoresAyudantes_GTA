@@ -1,12 +1,14 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import type { AuthUser } from "../auth/auth-user.js";
-import { Role } from "../generated/prisma/client.js";
+import { Prisma, Role } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { PasswordService } from "../users/password.service.js";
+import { AssignCourseByEmailDto } from "./dto/assign-course-by-email.dto.js";
 import { AssignCourseDto } from "./dto/assign-course.dto.js";
 import { CreateAssistantDto } from "./dto/create-assistant.dto.js";
 import { CreateTimeLogDto } from "./dto/create-time-log.dto.js";
@@ -49,32 +51,118 @@ export class AssistantsService {
       : {};
   }
 
-  async create(dto: CreateAssistantDto) {
-    const existing = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+  private assistantVisibilityFilter(actor: AuthUser): Prisma.UserWhereInput {
+    if (actor.role === Role.ADMIN) {
+      return { role: Role.ASSISTANT };
+    }
+    if (actor.role === Role.PROFESSOR) {
+      return {
+        role: Role.ASSISTANT,
+        assignments: { some: { course: { professorId: actor.sub } } },
+      };
+    }
+    return { id: actor.sub, role: Role.ASSISTANT };
+  }
+
+  private async assertProfessorCourse(
+    tx: Pick<Prisma.TransactionClient, "course">,
+    courseId: string,
+    actor: AuthUser,
+  ) {
+    const course = await tx.course.findFirst({
+      where: {
+        id: courseId,
+        ...(actor.role === Role.PROFESSOR ? { professorId: actor.sub } : {}),
+      },
       select: { id: true },
     });
-    if (existing) {
-      throw new ConflictException(
-        "Ya existe un usuario con este correo electrónico",
+    if (!course) {
+      throw new NotFoundException("La asignatura indicada no existe");
+    }
+  }
+
+  private async assertNotSharedWithOtherProfessor(
+    assistantId: string,
+    actor: AuthUser,
+    message: string,
+  ) {
+    if (actor.role !== Role.PROFESSOR) return;
+    const shared = await this.prisma.courseAssistant.findFirst({
+      where: {
+        assistantId,
+        course: { professorId: { not: actor.sub } },
+      },
+      select: { id: true },
+    });
+    if (shared) {
+      throw new ConflictException(message);
+    }
+  }
+
+  async create(dto: CreateAssistantDto, actor: AuthUser) {
+    if (actor.role === Role.PROFESSOR && !dto.courseId) {
+      throw new BadRequestException(
+        "Debes seleccionar una asignatura tuya para registrar al ayudante.",
       );
     }
 
     const passwordHash = await this.passwords.hash(dto.password);
-    return this.prisma.user.create({
-      data: {
-        email: dto.email,
-        name: dto.name,
-        passwordHash,
-        role: Role.ASSISTANT,
-      },
-      select: assistantPublicSelect,
-    });
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.user.findUnique({
+          where: { email: dto.email },
+          select: { id: true },
+        });
+        if (existing) {
+          throw new ConflictException(
+            "Ya existe un usuario con este correo electrónico",
+          );
+        }
+
+        if (dto.courseId) {
+          await this.assertProfessorCourse(tx, dto.courseId, actor);
+        }
+
+        const assistant = await tx.user.create({
+          data: {
+            email: dto.email,
+            name: dto.name,
+            passwordHash,
+            role: Role.ASSISTANT,
+          },
+          select: assistantPublicSelect,
+        });
+
+        if (dto.courseId) {
+          await tx.courseAssistant.create({
+            data: {
+              assistantId: assistant.id,
+              courseId: dto.courseId,
+              maxHours: dto.maxHours ?? 20,
+              status: dto.status ?? "ACTIVE",
+            },
+          });
+        }
+
+        return assistant;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictException(
+          "Ya existe un usuario con este correo electrónico",
+        );
+      }
+      throw error;
+    }
   }
 
-  findAll(query: ListAssistantsQueryDto) {
+  findAll(query: ListAssistantsQueryDto, actor: AuthUser) {
     return this.prisma.user.findMany({
-      where: { role: Role.ASSISTANT },
+      where: this.assistantVisibilityFilter(actor),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: query.skip,
       take: query.take,
@@ -86,7 +174,7 @@ export class AssistantsService {
     this.assertAssistantSelfAccess(id, actor);
 
     const assistant = await this.prisma.user.findFirst({
-      where: { id, role: Role.ASSISTANT },
+      where: { id, ...this.assistantVisibilityFilter(actor) },
       select: {
         ...assistantPublicSelect,
         assignments: {
@@ -106,6 +194,11 @@ export class AssistantsService {
 
   async update(id: string, dto: UpdateAssistantDto, actor: AuthUser) {
     await this.findOne(id, actor);
+    await this.assertNotSharedWithOtherProfessor(
+      id,
+      actor,
+      "Este ayudante también pertenece a asignaturas de otro docente y no puede editarse desde esta cuenta.",
+    );
 
     if (dto.email) {
       const existing = await this.prisma.user.findFirst({
@@ -140,14 +233,21 @@ export class AssistantsService {
     });
   }
 
-  async remove(id: string) {
+  async remove(id: string, actor: AuthUser) {
     const existing = await this.prisma.user.findFirst({
-      where: { id, role: Role.ASSISTANT },
+      where: { id, ...this.assistantVisibilityFilter(actor) },
       select: { id: true },
     });
     if (!existing) {
       throw new NotFoundException("Ayudante no encontrado");
     }
+
+    await this.assertNotSharedWithOtherProfessor(
+      id,
+      actor,
+      "Este ayudante también está asignado a asignaturas de otro docente. Usa «Quitar asignatura» para desvincularlo de tus ramos.",
+    );
+
     await this.prisma.user.delete({ where: { id } });
     return { ok: true, id };
   }
@@ -158,17 +258,29 @@ export class AssistantsService {
     actor: AuthUser,
   ) {
     await this.findOne(assistantId, actor);
+    return this.createAssignment(assistantId, dto, actor);
+  }
 
-    const course = await this.prisma.course.findFirst({
-      where: {
-        id: dto.courseId,
-        ...(actor.role === Role.PROFESSOR ? { professorId: actor.sub } : {}),
-      },
+  async assignCourseByEmail(dto: AssignCourseByEmailDto, actor: AuthUser) {
+    const assistant = await this.prisma.user.findFirst({
+      where: { email: dto.email, role: Role.ASSISTANT },
       select: { id: true },
     });
-    if (!course) {
-      throw new NotFoundException("La asignatura indicada no existe");
+    if (!assistant) {
+      throw new NotFoundException(
+        "No existe un ayudante registrado con ese correo electrónico",
+      );
     }
+
+    return this.createAssignment(assistant.id, dto, actor);
+  }
+
+  private async createAssignment(
+    assistantId: string,
+    dto: AssignCourseDto,
+    actor: AuthUser,
+  ) {
+    await this.assertProfessorCourse(this.prisma, dto.courseId, actor);
 
     const existingAssignment = await this.prisma.courseAssistant.findUnique({
       where: {
@@ -242,24 +354,64 @@ export class AssistantsService {
   ) {
     await this.findOne(assistantId, actor);
 
-    const assignment = await this.prisma.courseAssistant.findFirst({
-      where: { id: assignmentId, assistantId },
-      select: { id: true },
-    });
-    if (!assignment) {
-      throw new NotFoundException(
-        "La asignación indicada no existe para este ayudante",
-      );
-    }
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const assignment = await tx.courseAssistant.findFirst({
+            where: { id: assignmentId, assistantId },
+            select: { id: true, maxHours: true },
+          });
+          if (!assignment) {
+            throw new NotFoundException(
+              "La asignación indicada no existe para este ayudante",
+            );
+          }
 
-    return this.prisma.timeLog.create({
-      data: {
-        courseAssistantId: assignment.id,
-        date: new Date(`${dto.date}T00:00:00.000Z`),
-        hours: dto.hours,
-        description: dto.description,
-      },
-    });
+          const loggedHours = await tx.timeLog.aggregate({
+            where: {
+              courseAssistantId: assignment.id,
+              status: { in: ["APPROVED", "PENDING"] },
+            },
+            _sum: { hours: true },
+          });
+          const usedCents = Math.round(
+            Number(loggedHours._sum.hours ?? 0) * 100,
+          );
+          const availableCents = Math.max(
+            assignment.maxHours * 100 - usedCents,
+            0,
+          );
+          const requestedCents = Math.round(dto.hours * 100);
+          if (requestedCents > availableCents) {
+            throw new ConflictException(
+              `Solo puedes registrar ${availableCents / 100} horas más para esta asignación.`,
+            );
+          }
+
+          return tx.timeLog.create({
+            data: {
+              courseAssistantId: assignment.id,
+              date: new Date(`${dto.date}T00:00:00.000Z`),
+              hours: dto.hours,
+              description: dto.description,
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034"
+      ) {
+        throw new ConflictException(
+          "El saldo de horas cambió mientras registrabas. Recarga e inténtalo nuevamente.",
+        );
+      }
+      throw error;
+    }
   }
 
   async reviewTimeLog(

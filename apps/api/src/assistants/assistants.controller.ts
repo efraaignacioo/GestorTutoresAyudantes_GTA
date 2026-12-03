@@ -30,6 +30,7 @@ import { Roles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { Role } from "../generated/prisma/client.js";
 import { AssistantsService } from "./assistants.service.js";
+import { AssignCourseByEmailDto } from "./dto/assign-course-by-email.dto.js";
 import { AssignCourseDto } from "./dto/assign-course.dto.js";
 import { CreateAssistantDto } from "./dto/create-assistant.dto.js";
 import { CreateTimeLogDto } from "./dto/create-time-log.dto.js";
@@ -52,18 +53,41 @@ export class AssistantsController {
   @ApiCreatedResponse({ description: "Ayudante creado exitosamente" })
   @ApiBadRequestResponse({ description: "Datos de entrada inválidos" })
   @ApiConflictResponse({ description: "El correo ya existe" })
-  create(@Body() dto: CreateAssistantDto) {
-    return this.assistantsService.create(dto);
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateAssistantDto) {
+    return this.assistantsService.create(dto, user);
   }
 
   @Get()
   @Roles(Role.ADMIN, Role.PROFESSOR)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "Listar ayudantes registrados" })
+  @ApiOperation({
+    summary:
+      "Listar ayudantes visibles (todos para ADMIN; asignados a sus ramos para PROFESSOR)",
+  })
   @ApiOkResponse({ description: "Listado paginado de ayudantes" })
   @ApiBadRequestResponse({ description: "Paginación inválida" })
-  findAll(@Query() query: ListAssistantsQueryDto) {
-    return this.assistantsService.findAll(query);
+  findAll(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ListAssistantsQueryDto,
+  ) {
+    return this.assistantsService.findAll(query, user);
+  }
+
+  @Post("assignments/by-email")
+  @Roles(Role.ADMIN, Role.PROFESSOR)
+  @ApiOperation({
+    summary: "Asignar una asignatura a un ayudante ya existente por su correo",
+  })
+  @ApiCreatedResponse({ description: "Asignación realizada" })
+  @ApiNotFoundResponse({ description: "Ayudante o asignatura no encontrada" })
+  @ApiConflictResponse({
+    description: "El ayudante ya estaba asignado a este ramo",
+  })
+  assignCourseByEmail(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AssignCourseByEmailDto,
+  ) {
+    return this.assistantsService.assignCourseByEmail(dto, user);
   }
 
   @Get("me/assignments")
@@ -99,6 +123,9 @@ export class AssistantsController {
   @ApiParam({ name: "id", format: "uuid" })
   @ApiOkResponse({ description: "Ayudante actualizado" })
   @ApiNotFoundResponse({ description: "Ayudante no encontrado" })
+  @ApiConflictResponse({
+    description: "Correo duplicado o ayudante compartido con otro docente",
+  })
   update(
     @CurrentUser() user: AuthUser,
     @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
@@ -108,13 +135,22 @@ export class AssistantsController {
   }
 
   @Delete(":id")
-  @Roles(Role.ADMIN)
-  @ApiOperation({ summary: "Eliminar un ayudante (solo ADMIN)" })
+  @Roles(Role.ADMIN, Role.PROFESSOR)
+  @ApiOperation({
+    summary:
+      "Eliminar un ayudante (ADMIN cualquiera; PROFESSOR solo si es exclusivo de sus ramos)",
+  })
   @ApiParam({ name: "id", format: "uuid" })
   @ApiOkResponse({ description: "Ayudante eliminado" })
   @ApiNotFoundResponse({ description: "Ayudante no encontrado" })
-  remove(@Param("id", new ParseUUIDPipe({ version: "4" })) id: string) {
-    return this.assistantsService.remove(id);
+  @ApiConflictResponse({
+    description: "El ayudante también está asignado a ramos de otro docente",
+  })
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+  ) {
+    return this.assistantsService.remove(id, user);
   }
 
   @Post(":id/assignments")
@@ -184,6 +220,9 @@ export class AssistantsController {
     description: "UUID de la asignación",
   })
   @ApiCreatedResponse({ description: "Registro de horas creado" })
+  @ApiConflictResponse({
+    description: "Las horas solicitadas superan el saldo de la asignación",
+  })
   @ApiBadRequestResponse({
     description: "UUID, fecha, horas o descripción inválidos",
   })

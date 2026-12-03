@@ -2,12 +2,19 @@ import { Transform } from "class-transformer";
 import {
   IsByteLength,
   IsEmail,
+  IsEnum,
+  IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
+  IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from "class-validator";
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { AssistantStatus } from "../../generated/prisma/enums.js";
 
 export class CreateAssistantDto {
   @ApiProperty({
@@ -45,4 +52,34 @@ export class CreateAssistantDto {
   @MaxLength(72)
   @IsByteLength(1, 72)
   password!: string;
+
+  @ApiPropertyOptional({
+    example: "00000000-0000-4000-8000-000000000000",
+    description:
+      "UUID de la asignatura inicial (obligatorio cuando registra un PROFESSOR)",
+  })
+  @IsOptional()
+  @IsUUID("4")
+  courseId?: string;
+
+  @ApiPropertyOptional({
+    default: 20,
+    minimum: 1,
+    maximum: 80,
+    description: "Tope de horas para la asignación inicial",
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(80)
+  maxHours?: number;
+
+  @ApiPropertyOptional({
+    enum: AssistantStatus,
+    enumName: "AssistantStatus",
+    default: AssistantStatus.ACTIVE,
+  })
+  @IsOptional()
+  @IsEnum(AssistantStatus)
+  status?: AssistantStatus;
 }

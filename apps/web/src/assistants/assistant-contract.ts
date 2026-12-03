@@ -44,12 +44,19 @@ export interface CreateAssistantInput {
   email: string;
   name: string;
   password: string;
+  courseId?: string;
+  maxHours?: number;
+  status?: AssistantStatus;
 }
 
 export interface AssignCourseInput {
   courseId: string;
   maxHours: number;
   status: AssistantStatus;
+}
+
+export interface AssignCourseByEmailInput extends AssignCourseInput {
+  email: string;
 }
 
 export interface CreateTimeLogInput {
@@ -219,17 +226,26 @@ export function parseAssignments(value: unknown): CourseAssignment[] {
   return value.map((item: unknown) => parseAssignment(item));
 }
 
+function normalizeAssistantEmail(raw: string): string {
+  const email = raw.trim().toLowerCase();
+  if (!email || !email.includes("@") || email.length > 254) {
+    throw new Error("Ingresa un correo electrónico válido.");
+  }
+  return email;
+}
+
 export function createAssistantInput(data: {
   email: string;
   name: string;
   password: string;
+  courseId?: string;
+  maxHours?: string;
+  status?: AssistantStatus;
+  requireCourse?: boolean;
 }): CreateAssistantInput {
-  const email = data.email.trim().toLowerCase();
+  const email = normalizeAssistantEmail(data.email);
   const name = data.name.trim();
   const password = data.password;
-  if (!email || !email.includes("@") || email.length > 254) {
-    throw new Error("Ingresa un correo electrónico válido.");
-  }
   if (name.length === 0 || name.length > 120) {
     throw new Error("El nombre debe tener entre 1 y 120 caracteres.");
   }
@@ -238,6 +254,17 @@ export function createAssistantInput(data: {
     throw new Error(
       "La contraseña inicial debe tener al menos 6 caracteres y máximo 72 bytes UTF-8.",
     );
+  }
+  if (data.requireCourse && !data.courseId) {
+    throw new Error("Selecciona una asignatura para registrar al ayudante.");
+  }
+  if (data.courseId) {
+    const initial = assignCourseInput({
+      courseId: data.courseId,
+      maxHours: data.maxHours ?? "20",
+      status: data.status ?? "ACTIVE",
+    });
+    return { email, name, password, ...initial };
   }
   return { email, name, password };
 }
@@ -261,10 +288,23 @@ export function assignCourseInput(data: {
   };
 }
 
+export function assignCourseByEmailInput(data: {
+  email: string;
+  courseId: string;
+  maxHours: string;
+  status: AssistantStatus;
+}): AssignCourseByEmailInput {
+  return {
+    email: normalizeAssistantEmail(data.email),
+    ...assignCourseInput(data),
+  };
+}
+
 export function createTimeLogInput(data: {
   date: string;
   hours: string;
   description: string;
+  maxHoursAvailable: number;
 }): CreateTimeLogInput {
   if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(data.date)) {
     throw new Error("Selecciona una fecha válida.");
@@ -287,6 +327,15 @@ export function createTimeLogInput(data: {
       "Las horas deben estar entre 0.01 y 99.99 con hasta 2 decimales.",
     );
   }
+  if (
+    !Number.isFinite(data.maxHoursAvailable) ||
+    data.maxHoursAvailable < 0 ||
+    normalizedHours > data.maxHoursAvailable
+  ) {
+    throw new Error(
+      `Solo puedes registrar ${Math.max(data.maxHoursAvailable, 0)} horas más para esta asignación.`,
+    );
+  }
   const description = data.description.trim();
   if (description.length === 0) {
     throw new Error("Describe las labores realizadas.");
@@ -298,15 +347,19 @@ export function createTimeLogInput(data: {
   };
 }
 
-export function summarizeHours(logs: readonly TimeLog[]) {
-  let approved = 0;
-  let pending = 0;
+export function summarizeHours(logs: readonly TimeLog[], maxHours: number) {
+  let approvedCents = 0;
+  let pendingCents = 0;
   for (const log of logs) {
-    if (log.status === "APPROVED") approved += log.hours;
-    else if (log.status === "PENDING") pending += log.hours;
+    const hoursCents = Math.round(log.hours * 100);
+    if (log.status === "APPROVED") approvedCents += hoursCents;
+    else if (log.status === "PENDING") pendingCents += hoursCents;
   }
   return {
-    approved: Math.round(approved * 100) / 100,
-    pending: Math.round(pending * 100) / 100,
+    approved: approvedCents / 100,
+    pending: pendingCents / 100,
+    remaining:
+      Math.max(Math.round(maxHours * 100) - approvedCents - pendingCents, 0) /
+      100,
   };
 }
